@@ -19,10 +19,14 @@ const ROWS_PER_INSERT = 14;
 const schema = z.object({
   date: zs.date("Date"),
   entries: z
-    .array(z.object({ project: zs.id("Project"), points: z.array(z.string()).max(MAX_POINTS, `Up to ${MAX_POINTS} points per project`) }))
+    .array(z.object({ project: zs.id("Project"), // Raw lines of the notes box, blank ones included.
+        points: z.array(z.string()).max(MAX_POINTS * 5, `Up to ${MAX_POINTS} points per project`) }))
     .max(MAX_PROJECTS, `Up to ${MAX_PROJECTS} projects a day`)
     .default([]),
 });
+
+/** One line of the notes box: trimmed, without a typed bullet or number ("- ", "• ", "1. "), since points are shown as a list. */
+const cleanPoint = (line: string) => line.replace(/^\s*(?:[-*•◦▪–—]|\d{1,3}[.)])\s+/, "").trim();
 
 /** Saves the signed-in user's update for a day: one set of points per project, replacing what was saved for that day. */
 export async function saveDailyUpdate(input: Record<string, unknown>): Promise<ActionResult<null>> {
@@ -34,7 +38,7 @@ export async function saveDailyUpdate(input: Record<string, unknown>): Promise<A
 
     const entries = new Map<string, string[]>();
     for (const e of data.entries) {
-      const points = e.points.map((p) => p.trim()).filter(Boolean);
+      const points = e.points.map(cleanPoint).filter(Boolean);
       entries.set(e.project, [...(entries.get(e.project) ?? []), ...points]);
     }
     if (entries.size === 0) throw new ActionError("Add at least one project with what you worked on.", { projects: "Pick a project" });
@@ -49,9 +53,9 @@ export async function saveDailyUpdate(input: Record<string, unknown>): Promise<A
     const projectNo = new Map(projects.map((p) => [p.id, p.projectNo]));
     for (const [project, points] of entries) {
       if (!projectNo.has(project) || !allowed.has(project)) throw new ActionError("You can only post updates for your assigned projects.", { projects: "Choose one of your projects" });
-      if (points.length === 0) throw new ActionError(`Add at least one point for ${projectNo.get(project)}.`, { [`points.${project}`]: "Add at least one point" });
+      if (points.length === 0) throw new ActionError(`Write what you worked on for ${projectNo.get(project)}.`, { [`points.${project}`]: "Write at least one line" });
       if (points.length > MAX_POINTS) throw new ActionError(`Up to ${MAX_POINTS} points per project.`, { [`points.${project}`]: "Too many points" });
-      if (points.some((p) => p.length > POINT_MAX)) throw new ActionError(`Keep each point under ${POINT_MAX} characters.`, { [`points.${project}`]: "A point is too long" });
+      if (points.some((p) => p.length > POINT_MAX)) throw new ActionError(`Keep each line under ${POINT_MAX} characters.`, { [`points.${project}`]: "A line is too long" });
     }
 
     const now = new Date();
