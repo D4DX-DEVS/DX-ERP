@@ -13,7 +13,7 @@ import { canOpenReport, getReport } from "@/lib/reports/registry";
 import { getSettings } from "@/lib/settings";
 import { inList } from "@/lib/sql";
 import { addDays, fmtDate, todayKey } from "@/lib/time";
-import { peopleMap, PROJECT_CLOSED_CATEGORIES, type Filter } from "@/lib/work-access";
+import { peopleMap, type Filter } from "@/lib/work-access";
 import { DayPicker } from "./day-picker";
 import { dailyUpdateProjectIds, dailyUpdateScope, updatesAllProjects } from "./scope";
 import { DayUpdateCard, type DayUpdate } from "./update-card";
@@ -108,9 +108,9 @@ async function MyUpdates({ user, sp }: { user: CurrentUser; sp: SearchParams }) 
     getSettings(),
   ]);
 
-  // Assigned projects that are still running, plus any project already in this day's update.
+  // Assigned projects that aren't cancelled (completed ones still get follow-up work), plus any project already in this day's update.
   const dayProjects = new Set(dayRows.map((r) => r.project));
-  const closed = new Set(settings.projectStatuses.filter((s) => PROJECT_CLOSED_CATEGORIES.includes(s.category)).map((s) => s.key));
+  const closed = new Set(settings.projectStatuses.filter((s) => s.category === "cancelled").map((s) => s.key));
   const projectRows = await db()
     .select({ id: Project._id, projectNo: Project.projectNo, title: Project.title, status: Project.status })
     .from(Project)
