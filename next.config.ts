@@ -25,6 +25,8 @@ const nextConfig: NextConfig = {
   logging: { serverFunctions: false },
   serverExternalPackages: ["exceljs", "jspdf", "jspdf-autotable", "nodemailer"],
   experimental: {
+    // Policy for `next upgrade --agent` and the build-time reminders: only flag releases with security fixes.
+    agentUpgrade: "security",
     authInterrupts: true,
     serverActions: {
       bodySizeLimit: "12mb",
