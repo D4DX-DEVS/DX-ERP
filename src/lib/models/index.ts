@@ -7,7 +7,7 @@ import { Education } from "./education";
 import { BankAccount } from "./bank";
 import { Department, Designation, Role, Holiday } from "./org";
 import { Settings, Counter, AuditLog, StoredFile, Backup } from "./system";
-import { Attendance, AttendanceCorrection, AttendanceKiosk } from "./attendance";
+import { Attendance, AttendanceCorrection, AttendanceKiosk, AttendanceMark } from "./attendance";
 import { Movement } from "./movement";
 import { LeaveType, LeaveBalance, LeaveRequest } from "./leave";
 import { PayrollRun, Payslip, SalaryAdvance } from "./payroll";
@@ -15,7 +15,7 @@ import { Project, ProjectMessage } from "./project";
 import { Task, TimesheetEntry, Issue, DailyUpdate } from "./work";
 import { Client, Lead, Activity } from "./crm";
 import { Proposal, Contract } from "./sales";
-import { Invoice, Payment, Expense } from "./finance";
+import { Invoice, Payment, Expense, Bill } from "./finance";
 import { Asset, Notification, Announcement, LearningResource, Review } from "./ops";
 import { ProjectVault, VaultItem, VaultEvent, Credential } from "./vault";
 
@@ -38,6 +38,7 @@ export const BACKUP_TABLES = {
   Attendance,
   AttendanceCorrection,
   AttendanceKiosk,
+  AttendanceMark,
   Movement,
   LeaveType,
   LeaveBalance,
@@ -59,6 +60,7 @@ export const BACKUP_TABLES = {
   Invoice,
   Payment,
   Expense,
+  Bill,
   Asset,
   Notification,
   Announcement,

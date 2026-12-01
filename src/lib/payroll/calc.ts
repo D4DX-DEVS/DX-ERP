@@ -8,13 +8,16 @@
  *  - Pay-basis days of the month = working days (default) or calendar days (`settings.payroll.lopBasis`).
  *  - Employment window = joining date … last working day (or internship start … end), clipped to the month.
  *    Days outside the window are unpaid.
- *  - LOP days = approved UNPAID leave days (half day = 0.5) + absent working days. A working day is absent when
- *    its attendance status is "absent", or when it has no attendance record, is in the past, and is not covered
- *    by an approved leave (holidays and weekends are never working days). Only days up to today are examined —
- *    days still to come in the month count as payable.
+ *  - LOP days come from each day's attendance code (`lib/domain/attendance-codes.ts`): the code an admin marked in
+ *    the muster roll, otherwise the one filled in from check-ins, approved leave (unpaid types = loss of pay), holidays
+ *    and weekly offs — an absent working day (past, no check-in, no leave, after go-live) is loss of pay. A code that
+ *    counts as loss of pay costs 1 day, a half-day one 0.5; a day marked half by half averages its two halves. Days
+ *    that are not working days count only when marked.
+ *    Only days up to today are examined — days still to come in the month count as payable.
  *  - payable days = pay-basis days inside the window − LOP days (never below 0). On the calendar-days basis the LOP
  *    (counted on working days) is scaled to calendar days so the loss matches the divisor.
  *  - Two half-day leaves on the same day (first half + second half) cover the whole day.
+ *  - Present / leave days on the payslip are the same codes' totals (half-day codes add 0.5).
  *
  * Salary payslip (kind "salary")
  *  - earned basic = basic × payable / pay-basis days of the month.
@@ -35,19 +38,12 @@
  * Manual lines (bonus, incentive, overtime, TDS, other) are kept as-is and included in the totals.
  */
 import type { AppSettings, PayrollComponent } from "@/lib/config-defaults";
+import type { DayValue } from "@/lib/domain/attendance-codes";
 import type { MoneyLine, PayLine, PayrollKind } from "@/lib/models";
 import { round2 } from "@/lib/format";
 import { eachDay, monthRange } from "@/lib/time";
 
 export type PayBasis = AppSettings["payroll"]["lopBasis"];
-
-export interface LeaveSpan {
-  start: string;
-  end: string;
-  halfDay: boolean;
-  /** false = unpaid leave type (loss of pay). */
-  paid: boolean;
-}
 
 export interface Window {
   start: string;
@@ -72,12 +68,8 @@ export interface DayCountInput {
   window: Window | null;
   basis: PayBasis;
   isWorkingDay: (day: string) => boolean;
-  /** Approved leave of the person overlapping the month. */
-  leaves: LeaveSpan[];
-  /** Attendance status per day (only days that have a record). */
-  attendance: Map<string, string>;
-  /** Days before this (go-live) without an attendance record are not counted as absent. */
-  trackingStartDate?: string;
+  /** What each examined day with a code adds (`dayValue`: a split day averages its halves); `marked` = set by an admin. */
+  days: Map<string, { value: DayValue; marked: boolean }>;
 }
 
 export interface DayCounts {
@@ -107,36 +99,13 @@ export function countDays(input: DayCountInput): DayCounts {
   for (const day of eachDay(window.start, window.end)) if (input.isWorkingDay(day)) workingInWindow += 1;
   if (window.start <= lastExamined) {
     for (const day of eachDay(window.start, lastExamined)) {
-      if (!input.isWorkingDay(day)) continue;
-      const covering = input.leaves.filter((l) => l.start <= day && day <= l.end);
-      const full = covering.find((l) => !l.halfDay);
-      const halves = covering.filter((l) => l.halfDay);
-      const status = input.attendance.get(day);
-      const tracked = !input.trackingStartDate || day >= input.trackingStartDate;
-      const absent = status === "absent" || (status === undefined && day < input.today && tracked);
-
-      if (full) {
-        leave += 1;
-        if (!full.paid) lop += 1;
-      } else if (halves.length >= 2) {
-        // A first-half and a second-half request on the same day cover the whole day.
-        leave += 1;
-        lop += Math.min(1, 0.5 * halves.filter((l) => !l.paid).length);
-      } else if (halves.length === 1) {
-        leave += 0.5;
-        if (!halves[0].paid) lop += 0.5;
-        // The other half of the day counts as lost pay unless the person was there.
-        if (absent) lop += 0.5;
-        else if (status) present += 0.5;
-      } else if (absent) {
-        lop += 1;
-      } else if (status === "present") {
-        present += 1;
-      } else if (status === "half_day") {
-        present += 0.5;
-      } else if (status === "on_leave") {
-        leave += 1;
-      }
+      const d = input.days.get(day);
+      // A day off (weekly off, holiday) only counts when an admin marked it, e.g. loss of pay on a sandwiched holiday.
+      if (!d || (!d.marked && !input.isWorkingDay(day))) continue;
+      const v = d.value;
+      lop += v.lop;
+      present += v.present;
+      leave += v.leave;
     }
   }
   // On the calendar-days basis the divisor is calendar days while LOP was counted on working days, so scale the

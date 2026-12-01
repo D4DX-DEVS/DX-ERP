@@ -37,6 +37,8 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ id
     dueDate: inv.dueDate,
     discount: inv.discount ? String(inv.discount) : "",
     placeOfSupply: inv.placeOfSupply ?? "",
+    // Invoices saved before the field existed show the GSTIN they print today.
+    clientGstin: inv.clientGstin ?? (inv.billingSnapshot ? inv.billingSnapshot.gstin : options.clients.find((c) => c.id === inv.client)?.gstin) ?? "",
     notes: inv.notes ?? "",
     terms: inv.terms ?? "",
     items: inv.items.map((i) => ({ description: i.description, quantity: String(i.quantity), rate: String(i.rate), taxes: taxPartsOf(i) })),

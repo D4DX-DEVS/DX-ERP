@@ -34,6 +34,7 @@ export default async function NewProjectPage() {
               team: [],
               startDate: "",
               targetDate: "",
+              deliveryDate: "",
               budget: "",
               estimatedHours: "",
               priority: "medium",

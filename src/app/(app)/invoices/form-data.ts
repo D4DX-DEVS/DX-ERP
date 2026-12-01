@@ -29,7 +29,7 @@ export async function loadInvoiceFormOptions(
   const hidden = await hiddenClientIds(user);
   const [clients, projects, contracts] = await Promise.all([
     db()
-      .select({ _id: Client._id, name: Client.name, clientNo: Client.clientNo, address: Client.address })
+      .select({ _id: Client._id, name: Client.name, clientNo: Client.clientNo, address: Client.address, gstin: Client.gstin })
       .from(Client)
       .where(and(ne(Client.status, "lost"), clientScope(user)))
       .orderBy(asc(Client.name))
@@ -50,7 +50,7 @@ export async function loadInvoiceFormOptions(
       : Promise.resolve(null),
   ]);
   return {
-    clients: clients.map((c) => ({ id: c._id, name: c.name, clientNo: c.clientNo, state: c.address?.state })),
+    clients: clients.map((c) => ({ id: c._id, name: c.name, clientNo: c.clientNo, state: c.address?.state, gstin: c.gstin ?? undefined })),
     projects: projects.map((p) => ({
       id: p._id,
       client: p.client!,

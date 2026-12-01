@@ -1,14 +1,14 @@
 "use client";
 
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { inr, inrCompact, num } from "@/lib/format";
+import { inr, inrCompact, num, usd } from "@/lib/format";
 import { formatDuration } from "@/lib/time";
 
 /**
  * Value formats for chart labels. Charts are Client Components, so Server Components pass a
  * format key (functions can't cross the server → client boundary).
  */
-export type ChartFormat = "number" | "inr" | "inrCompact" | "hours" | "percent" | "minutes";
+export type ChartFormat = "number" | "inr" | "inrCompact" | "usd" | "hours" | "percent" | "minutes";
 
 export function formatChartValue(v: number, format: ChartFormat = "number"): string {
   switch (format) {
@@ -16,6 +16,8 @@ export function formatChartValue(v: number, format: ChartFormat = "number"): str
       return inr(v);
     case "inrCompact":
       return inrCompact(v);
+    case "usd":
+      return usd(v);
     case "hours":
       return `${num(v)}h`;
     case "percent":

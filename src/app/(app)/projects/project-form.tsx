@@ -28,6 +28,7 @@ export interface ProjectFormInitial {
   team: TeamRow[];
   startDate: string;
   targetDate: string;
+  deliveryDate: string;
   budget: string;
   estimatedHours: string;
   priority: string;
@@ -169,6 +170,9 @@ export function ProjectForm({
           </Field>
           <Field label="Target completion" name="targetDate">
             <Input id="targetDate" name="targetDate" type="date" defaultValue={initial.targetDate} />
+          </Field>
+          <Field label="Delivery date" name="deliveryDate" hint="Leave empty until delivered">
+            <Input id="deliveryDate" name="deliveryDate" type="date" defaultValue={initial.deliveryDate} />
           </Field>
           <Field label="Estimated hours" name="estimatedHours">
             <Input id="estimatedHours" name="estimatedHours" type="number" inputMode="decimal" min={0} step="1" defaultValue={initial.estimatedHours} />

@@ -9,12 +9,15 @@ import { Alert, EmptyState, PageBody, PageHeader, StatCard } from "@/components/
 import { PersonCell } from "@/components/ui/avatar";
 import { EmptyRow, TableWrap, THead, Td, Th, Tr } from "@/components/ui/table";
 import { requireUser } from "@/lib/auth/session";
+import { codeViews } from "@/lib/domain/attendance-codes";
+import { getSettings } from "@/lib/settings";
 import { db } from "@/lib/db";
 import { peopleOptions } from "@/lib/people";
 import { AttendanceCorrection } from "@/lib/models";
 import { idParam, pageParam, PAGE_SIZE, param, sortParam, type SearchParams, type SortChoices } from "@/lib/query";
 import { fmtDate, fmtTime, formatDuration, timeOf, todayKey } from "@/lib/time";
 import { cn } from "@/lib/cn";
+import { CodeCell } from "../_components/code-mark";
 import { DayChips } from "../_components/day-chip";
 import { ManualEntryDialog } from "../_components/manual-entry-dialog";
 import { AttendanceTabs } from "../_components/tabs";
@@ -79,11 +82,13 @@ export default async function TeamAttendancePage({ searchParams }: { searchParam
   const page = pageParam(sp);
   const sort = sortParam(sp, SORTS);
 
-  const [register, pendingCorrections, staffOptions] = await Promise.all([
+  const [register, pendingCorrections, staffOptions, settings] = await Promise.all([
     loadRegister(access, { date, q, dept }),
     access.canDecide ? db().$count(AttendanceCorrection, and(eq(AttendanceCorrection.status, "pending"), decidableFilter(user, access))) : Promise.resolve(0),
     access.manage ? peopleOptions() : Promise.resolve([]),
+    getSettings(),
   ]);
+  const codes = codeViews(settings.attendanceCodes);
   const { rows } = register;
 
   const tiles = {
@@ -167,7 +172,7 @@ export default async function TeamAttendancePage({ searchParams }: { searchParam
           <EmptyState title="No staff to show" description={access.viewAll ? "No active staff match these filters." : "Nobody reports to you, or no one matches these filters."} />
         ) : (
           <>
-            <TableWrap phone={[1, 2, 8]} tablet={[1, 2, 3, 5, 8, "last"]} laptop={[1, 2, 3, 4, 5, 7, 8, "last"]}>
+            <TableWrap phone={[1, 2, 9]} tablet={[1, 2, 3, 5, 8, 9, "last"]} laptop={[1, 2, 3, 4, 5, 7, 8, 9, "last"]}>
               <THead>
                 <Th>Person</Th>
                 <Th>Check-in</Th>
@@ -177,13 +182,14 @@ export default async function TeamAttendancePage({ searchParams }: { searchParam
                 <Th>Movements</Th>
                 <Th>Worked</Th>
                 <Th>Status</Th>
+                <Th>Code</Th>
                 <Th>Flags</Th>
                 {canManage && <Th className="w-16">
                   <span className="sr-only">Actions</span>
                 </Th>}
               </THead>
               <tbody>
-                {pageRows.length === 0 && <EmptyRow colSpan={canManage ? 10 : 9}>No one matches the selected status.</EmptyRow>}
+                {pageRows.length === 0 && <EmptyRow colSpan={canManage ? 11 : 10}>No one matches the selected status.</EmptyRow>}
                 {pageRows.map((r) => (
                   <Tr key={r.userId}>
                     <Td>
@@ -219,6 +225,9 @@ export default async function TeamAttendancePage({ searchParams }: { searchParam
                     <Td>
                       <DayChips cls={{ key: r.key, extras: r.extras }} />
                       {r.note && <div className="mt-1 text-xs text-muted">{r.note}</div>}
+                    </Td>
+                    <Td>
+                      <CodeCell target={{ userId: r.userId, name: r.name, date, day: r.dayCode }} codes={codes} canMark={canManage && r.userId !== user._id} />
                     </Td>
                     <Td className={cn("text-xs font-semibold", flagsFor(r).length ? "text-tone-amber" : "text-muted")}>
                       {flagsFor(r).length ? flagsFor(r).map((f) => <div key={f}>{f}</div>) : "—"}

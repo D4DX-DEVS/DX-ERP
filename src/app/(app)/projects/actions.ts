@@ -54,6 +54,7 @@ const projectSchema = z.object({
   team: teamField,
   startDate: zs.optDate(),
   targetDate: zs.optDate(),
+  deliveryDate: zs.optDate(),
   budget: zs.optNum({ min: 0 }),
   estimatedHours: zs.optNum({ min: 0, max: 1_000_000 }),
   priority: z.enum(PRIORITIES, { error: "Choose a priority" }),
@@ -95,6 +96,12 @@ async function validateProjectInput(user: CurrentUser, data: ProjectInput, exist
   if (!settings.projectStatuses.some((s) => s.key === data.status)) throw new ActionError("Choose a valid status.", { status: "Choose a valid status" });
   if (data.startDate && data.targetDate && data.targetDate < data.startDate) {
     throw new ActionError("The target date is before the start date.", { targetDate: "Must be on or after the start date" });
+  }
+  if (data.deliveryDate && data.startDate && data.deliveryDate < data.startDate) {
+    throw new ActionError("The delivery date is before the start date.", { deliveryDate: "Must be on or after the start date" });
+  }
+  if (data.deliveryDate && data.deliveryDate > todayKey()) {
+    throw new ActionError("The delivery date can't be in the future.", { deliveryDate: "Can't be in the future" });
   }
   if (!data.internal && !data.client) throw new ActionError("Choose a client, or mark the project as internal.", { client: "Choose a client or mark as internal" });
   if (data.manager) await assertStaff([data.manager], "manager");
@@ -156,6 +163,7 @@ export async function createProject(input: Record<string, unknown>): Promise<Act
         team: data.team.map((m) => ({ user: m.user, role: m.role, allocation: m.allocation })),
         startDate: data.startDate,
         targetDate: data.targetDate,
+        deliveryDate: data.deliveryDate,
         completedDate: completed ? todayKey() : undefined,
         budget: can(user, "projects.financials") ? (data.budget ?? 0) : 0,
         estimatedHours: data.estimatedHours ?? 0,
@@ -212,6 +220,7 @@ export async function updateProject(id: string, input: Record<string, unknown>):
       team: project.team.map((m) => `${m.user}:${m.role ?? ""}:${m.allocation}`).join(","),
       startDate: project.startDate ?? undefined,
       targetDate: project.targetDate ?? undefined,
+      deliveryDate: project.deliveryDate ?? undefined,
       budget: project.budget,
       estimatedHours: project.estimatedHours,
       priority: project.priority,
@@ -230,13 +239,14 @@ export async function updateProject(id: string, input: Record<string, unknown>):
       team: data.team.map((m) => `${m.user}:${m.role ?? ""}:${m.allocation}`).join(","),
       startDate: data.startDate,
       targetDate: data.targetDate,
+      deliveryDate: data.deliveryDate,
       budget,
       estimatedHours: data.estimatedHours ?? 0,
       priority: data.priority,
       proposal: data.proposal ?? (can(user, "proposals.view") ? undefined : (project.proposal ?? undefined)),
       contract: data.contract ?? (can(user, "contracts.view") ? undefined : (project.contract ?? undefined)),
     };
-    const changes = diff(before, after, ["title", "client", "internal", "description", "scope", "deliverables", "manager", "team", "startDate", "targetDate", "budget", "estimatedHours", "priority", "proposal", "contract"], ["budget"]);
+    const changes = diff(before, after, ["title", "client", "internal", "description", "scope", "deliverables", "manager", "team", "startDate", "targetDate", "deliveryDate", "budget", "estimatedHours", "priority", "proposal", "contract"], ["budget"]);
 
     const team = data.team.map((m) => ({ user: m.user, role: m.role, allocation: m.allocation }));
     const patch: SQLiteUpdateSetSource<typeof Project> = {
@@ -250,6 +260,7 @@ export async function updateProject(id: string, input: Record<string, unknown>):
       team,
       startDate: data.startDate ?? null,
       targetDate: data.targetDate ?? null,
+      deliveryDate: data.deliveryDate ?? null,
       budget,
       estimatedHours: data.estimatedHours ?? 0,
       priority: data.priority,

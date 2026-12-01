@@ -42,6 +42,29 @@ export const Attendance = sqliteTable(
 );
 export type IAttendance = typeof Attendance.$inferSelect;
 
+/**
+ * A muster-roll code the admin set for one person and day (Settings → Attendance codes). Days without a mark show the
+ * code filled in from check-ins, leave, holidays and weekly offs; a mark overrides it, in the summary and in payroll.
+ */
+export const AttendanceMark = sqliteTable(
+  "attendance_marks",
+  {
+    _id: pk(),
+    user: ref().notNull(),
+    date: text().notNull(),
+    /** `AttendanceCode.key` from settings: the whole day, or the first half when `code2` is set. */
+    code: text().notNull(),
+    /** Second half's code when the two halves differ (null = `code` covers the whole day). */
+    code2: text(),
+    note: text(),
+    by: ref(),
+    byName: text(),
+    ...timestamps(),
+  },
+  (t) => [uniqueIndex("attendance_marks_user_date").on(t.user, t.date), index("attendance_marks_date").on(t.date)],
+);
+export type IAttendanceMark = typeof AttendanceMark.$inferSelect;
+
 export interface AttendanceOriginal {
   checkIn?: Date;
   checkOut?: Date;

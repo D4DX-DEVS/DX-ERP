@@ -47,6 +47,7 @@ export default async function EditProjectPage({ params }: { params: Promise<{ id
               team: project.team.map((m) => ({ user: m.user, role: m.role ?? "", allocation: String(m.allocation) })),
               startDate: project.startDate ?? "",
               targetDate: project.targetDate ?? "",
+              deliveryDate: project.deliveryDate ?? "",
               budget: caps.financials && project.budget ? String(project.budget) : "",
               estimatedHours: project.estimatedHours ? String(project.estimatedHours) : "",
               priority: project.priority,

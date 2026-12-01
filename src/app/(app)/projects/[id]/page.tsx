@@ -35,8 +35,8 @@ import { PageBody } from "@/components/ui/page";
 import { LinkTabs } from "@/components/ui/tabs";
 import { CommentList, HistoryTimeline } from "../../tasks/_components/activity";
 import { CommentBox } from "../../tasks/_components/comment-box";
-import { milestoneOverdue, projectHealth } from "../health";
-import { HealthBadge } from "../project-ui";
+import { deliveryStatus, milestoneOverdue, projectHealth } from "../health";
+import { DeliveryBadge, HealthBadge } from "../project-ui";
 import { projectTaskStats } from "../stats";
 import { addProjectComment } from "../actions";
 import { canChat, chatUnread } from "./chat-data";
@@ -139,6 +139,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   const isCancelled = category === "cancelled";
   // Completed / cancelled projects don't repeat their status as a menu next to the actions (reopen via Edit).
   const isClosed = PROJECT_CLOSED_CATEGORIES.includes(category ?? "");
+  const delivery = deliveryStatus({ targetDate: project.targetDate, deliveryDate: project.deliveryDate, closed: isClosed, today });
 
   return (
     <PageBody>
@@ -160,6 +161,12 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
               <span>
                 {project.startDate ? fmtDate(project.startDate) : "No start"} – {project.targetDate ? fmtDate(project.targetDate) : "no target"}
               </span>
+              {(project.deliveryDate || delivery) && (
+                <span className="inline-flex flex-wrap items-center gap-x-2">
+                  {project.deliveryDate && <Meta label="Delivered">{fmtDate(project.deliveryDate)}</Meta>}
+                  <DeliveryBadge status={delivery} />
+                </span>
+              )}
               {!isClosed && (
                 <span>
                   Priority <StatusChip domain="priority" value={project.priority} size="sm" />

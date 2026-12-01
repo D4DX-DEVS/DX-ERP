@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn";
 import type { StatusOption } from "@/lib/config-defaults";
 import { TONE_CLASSES } from "@/lib/status";
 import { addDays, diffDays, fmtDate, todayKey } from "@/lib/time";
-import { HEALTH_LABEL, HEALTH_TONE, type Health } from "./health";
+import { HEALTH_LABEL, HEALTH_TONE, type DeliveryStatus, type Health } from "./health";
 import type { ProjectRow } from "./rows";
 
 export function HealthBadge({ health }: { health: Health }) {
@@ -17,6 +17,18 @@ export function HealthBadge({ health }: { health: Health }) {
     <span className={cn("inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap", tone.fg)}>
       <span className={cn("size-2 rounded-full", tone.dot)} aria-hidden />
       {HEALTH_LABEL[health]}
+    </span>
+  );
+}
+
+/** On time / early / late / overdue against the target date (nothing when there is no status). */
+export function DeliveryBadge({ status, compact = false }: { status?: DeliveryStatus; compact?: boolean }) {
+  if (!status) return null;
+  const tone = TONE_CLASSES[status.tone];
+  return (
+    <span className={cn("inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap", tone.fg)}>
+      <span className={cn("size-2 rounded-full", tone.dot)} aria-hidden />
+      {compact ? status.short : status.label}
     </span>
   );
 }
@@ -63,7 +75,14 @@ export function ProjectTable({ rows, statuses }: { rows: ProjectRow[]; statuses:
                 {r.team.length > 0 && <AvatarStack people={r.team} max={3} />}
               </div>
             </Td>
-            <Td className="text-xs whitespace-nowrap text-ink-2">{r.timeline}</Td>
+            <Td className="text-xs whitespace-nowrap text-ink-2">
+              {r.timeline}
+              {r.delivery && (
+                <span className="mt-0.5 block" title={r.delivery.label}>
+                  <DeliveryBadge status={r.delivery} compact />
+                </span>
+              )}
+            </Td>
             <Td>
               <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
                 <span className="truncate text-muted" title={r.nextMilestone}>

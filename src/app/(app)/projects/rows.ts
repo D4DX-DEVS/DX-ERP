@@ -4,12 +4,12 @@ import type { CurrentUser } from "@/lib/auth/session";
 import type { AppSettings } from "@/lib/config-defaults";
 import { db } from "@/lib/db";
 import { inList } from "@/lib/sql";
-import { canSeeClient, categoryOf, peopleMap, type PersonLite } from "@/lib/work-access";
+import { canSeeClient, categoryOf, peopleMap, PROJECT_CLOSED_CATEGORIES, type PersonLite } from "@/lib/work-access";
 import { diffDays, fmtDate, todayKey } from "@/lib/time";
-import { projectHealth, milestoneOverdue, type Health } from "./health";
+import { deliveryStatus, projectHealth, milestoneOverdue, type DeliveryStatus, type Health } from "./health";
 import { projectLoggedMinutes, projectTaskStats } from "./stats";
 
-export type ProjectLean = Pick<IProject, "_id" | "projectNo" | "title" | "client" | "internal" | "manager" | "team" | "startDate" | "targetDate" | "status" | "milestones" | "estimatedHours" | "priority">;
+export type ProjectLean = Pick<IProject, "_id" | "projectNo" | "title" | "client" | "internal" | "manager" | "team" | "startDate" | "targetDate" | "deliveryDate" | "status" | "milestones" | "estimatedHours" | "priority">;
 
 /** Columns selected for project list / board / timeline rows. */
 export const PROJECT_ROW_FIELDS = {
@@ -22,6 +22,7 @@ export const PROJECT_ROW_FIELDS = {
   team: Project.team,
   startDate: Project.startDate,
   targetDate: Project.targetDate,
+  deliveryDate: Project.deliveryDate,
   status: Project.status,
   milestones: Project.milestones,
   estimatedHours: Project.estimatedHours,
@@ -49,6 +50,7 @@ export interface ProjectRow {
   estimatedHours: number;
   showEffort: boolean;
   health: Health;
+  delivery?: DeliveryStatus;
 }
 
 function nextMilestoneLabel(milestones: ProjectLean["milestones"], today: string): string {
@@ -101,6 +103,7 @@ export async function buildProjectRows(user: CurrentUser, projects: ProjectLean[
       estimatedHours: p.estimatedHours,
       showEffort: !restricted,
       health: projectHealth({ category, startDate: p.startDate ?? undefined, targetDate: p.targetDate ?? undefined, progress: s.progress, milestones: p.milestones, today }),
+      delivery: deliveryStatus({ targetDate: p.targetDate, deliveryDate: p.deliveryDate, closed: PROJECT_CLOSED_CATEGORIES.includes(category ?? ""), today }),
     };
   });
 }

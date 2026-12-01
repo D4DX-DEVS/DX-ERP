@@ -4,9 +4,10 @@ import { and, count, eq, isNotNull, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { actionPermission, ActionError, parse, runAction, type ActionResult } from "@/lib/actions";
 import { can } from "@/lib/auth/session";
-import { NOTIFICATION_EVENTS, taxLabel, type AppSettings, type CompanyImage, type PayrollComponent } from "@/lib/config-defaults";
+import { ATTENDANCE_CODE_KINDS, NOTIFICATION_EVENTS, taxLabel, type AppSettings, type AttendanceAutoCodes, type AttendanceCode, type CompanyImage, type PayrollComponent } from "@/lib/config-defaults";
+import { AUTO_SLOTS, KIND_INFO } from "@/lib/domain/attendance-codes";
 import { db } from "@/lib/db";
-import { AttendanceKiosk, Movement, StoredFile } from "@/lib/models";
+import { AttendanceKiosk, AttendanceMark, Movement, StoredFile } from "@/lib/models";
 import { getSettings } from "@/lib/settings";
 import { inList } from "@/lib/sql";
 import { hmToMinutes } from "@/lib/time";
@@ -166,6 +167,73 @@ export async function saveAttendance(input: Record<string, unknown>): Promise<Sa
     const next: AppSettings["attendance"] = { ...data, trackingStartDate: data.trackingStartDate ?? "", workingDays: [...new Set(data.workingDays)].sort((a, b) => a - b), saturdaysOff: [...new Set(data.saturdaysOff)].sort((a, b) => a - b) };
     return saveConfig(user, "attendance", "Working days & attendance rules", next);
   }, "Attendance rules saved");
+}
+
+/* ───────────────────────────── Attendance codes ───────────────────────────── */
+
+const autoCode = z.string({ error: "Choose a code for every auto-fill case" }).min(1, "Choose a code for every auto-fill case");
+
+const attendanceCodesSchema = z.object({
+  codes: rows(
+    z.object({
+      key: zs.optText(80),
+      code: z.preprocess((v) => (typeof v === "string" ? v.trim() : v), z.string().min(1, "Enter a code").max(6, "At most 6 characters").regex(/^[A-Za-z0-9+-]+$/, "Letters, digits, + and - only")),
+      label: zs.text("Name", 60),
+      color: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Pick a colour"),
+      kind: z.enum(ATTENDANCE_CODE_KINDS),
+      leaveType: optUpper(/^[A-Z0-9_-]{1,10}$/, "Pick a leave type"),
+      active: zs.bool(),
+    }),
+    40,
+  ),
+  auto: z.object({ present: autoCode, halfDay: autoCode, absent: autoCode, weeklyOff: autoCode, holiday: autoCode, leave: autoCode, halfLeave: autoCode }),
+});
+
+export async function saveAttendanceCodes(input: Record<string, unknown>): Promise<Saved> {
+  return runAction(async () => {
+    const user = await actionPermission("settings.manage");
+    const data = parse(attendanceCodesSchema, input);
+    if (data.codes.length === 0) throw new ActionError("Keep at least one attendance code.");
+    assertUniqueLabels(data.codes.map((c) => c.code), "code");
+    assertUniqueLabels(data.codes.map((c) => c.label), "code name");
+
+    const before = (await getSettings()).attendanceCodes;
+    const codes: AttendanceCode[] = assignKeys(data.codes, before.codes, (c) => c.code).map((c) => ({
+      key: c.key,
+      code: c.code,
+      label: c.label,
+      color: c.color.toUpperCase(),
+      kind: c.kind,
+      ...(c.leaveType && c.kind !== "present" && c.kind !== "off" ? { leaveType: c.leaveType } : {}),
+      active: c.active,
+    }));
+    const byKey = new Map(codes.map((c) => [c.key, c]));
+    for (const slot of AUTO_SLOTS) {
+      const code = byKey.get(data.auto[slot.key]);
+      if (!code) throw new ActionError(`Choose a code for "${slot.label}" under Auto-fill (new codes can be picked after saving them).`);
+      if (!slot.kinds.includes(code.kind)) {
+        throw new ActionError(`"${code.code}" can't fill "${slot.label}" days: it counts as ${KIND_INFO[code.kind].label.toLowerCase()}. Use a code that counts as ${slot.kinds.map((k) => KIND_INFO[k].label.toLowerCase()).join(" or ")}.`);
+      }
+    }
+
+    const removed = before.codes.filter((c) => !byKey.has(c.key));
+    if (removed.length > 0) {
+      const keys = removed.map((r) => r.key);
+      const [firsts, seconds] = await Promise.all([
+        db().select({ key: AttendanceMark.code, n: count() }).from(AttendanceMark).where(inList(AttendanceMark.code, keys)).groupBy(AttendanceMark.code),
+        db().select({ key: AttendanceMark.code2, n: count() }).from(AttendanceMark).where(inList(AttendanceMark.code2, keys)).groupBy(AttendanceMark.code2),
+      ]);
+      const tally = new Map<string, number>();
+      for (const r of [...firsts, ...seconds]) if (r.key) tally.set(r.key, (tally.get(r.key) ?? 0) + r.n);
+      const used = [...tally].map(([key, n]) => ({ key, n }));
+      if (used.length > 0) {
+        const names = used.map((u) => `"${before.codes.find((c) => c.key === u.key)?.code ?? u.key}" (${u.n} marked days)`).join(", ");
+        throw new ActionError(`Can't remove ${names} because days are marked with it. Switch it to inactive instead.`);
+      }
+    }
+    const auto: AttendanceAutoCodes = { ...data.auto };
+    return saveConfig(user, "attendanceCodes", "Attendance codes", { codes, auto });
+  }, "Attendance codes saved");
 }
 
 /* ───────────────────────────── Leave policy settings ───────────────────────────── */

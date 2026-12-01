@@ -5,3 +5,6 @@ export const EXPENSE_PAYMENT_MODES = ["Cash", "UPI", "Card", "Bank transfer", "C
 export const EXPENSE_PAY_METHODS = ["Bank transfer", "UPI", "Cheque", "Cash", "Other"] as const;
 
 export const EXPENSE_TYPE_LABEL = { reimbursable: "Claim", company: "Company paid" } as const;
+
+/** Categories offered for company bills (monthly running costs). */
+export const BILL_CATEGORIES = ["AI tools", "Hosting & deployment", "Software & subscriptions", "Domains & email", "Internet & phone", "Rent & utilities", "Office & supplies", "Marketing", "Other"] as const;

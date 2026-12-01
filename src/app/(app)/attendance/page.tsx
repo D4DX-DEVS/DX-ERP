@@ -10,6 +10,7 @@ import { Alert, PageBody, PageHeader, StatCard } from "@/components/ui/page";
 import { EmptyRow, TableWrap, THead, Td, Th, Tr } from "@/components/ui/table";
 import { isStaff, requireUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { codeViews } from "@/lib/domain/attendance-codes";
 import { leaveBalances, leaveYearOf } from "@/lib/domain/leave-balance";
 import { Attendance, AttendanceCorrection } from "@/lib/models";
 import type { SearchParams } from "@/lib/query";
@@ -26,12 +27,15 @@ import { attendanceAccess } from "./_lib/access";
 import { currentTime } from "./_lib/clock";
 import { decidableFilter } from "./_lib/corrections";
 import { loadMonthLog, type LogMovement } from "./_lib/month";
-import { CalendarLegend, MonthCalendar } from "./_components/month-calendar";
+import { DayCodes } from "./_components/code-mark";
+import { CalendarLegend, CodeTotals, MonthCalendar } from "./_components/month-calendar";
 import { LeaveBalanceCard } from "../leave/_components/balance-card";
 import { validMonthParam } from "./_lib/params";
 import { TodayAttendanceCard } from "./today-card";
 
 export const metadata = { title: "My attendance" };
+
+const dayNum = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
 function MovementLinks({ moves }: { moves: LogMovement[] }) {
   if (moves.length === 0) return <span className="text-muted">—</span>;
@@ -80,6 +84,7 @@ export default async function MyAttendancePage({ searchParams }: { searchParams:
   ]);
 
   const { days, elapsed, stats } = log;
+  const codes = codeViews(settings.attendanceCodes);
   const recByDate = new Map(days.flatMap((d) => (d.att ? [[d.date, d.att] as const] : [])));
   const pendingDates = new Set(corrections.filter((c) => c.status === "pending").map((c) => c.date));
   const missing = [
@@ -107,12 +112,12 @@ export default async function MyAttendancePage({ searchParams }: { searchParams:
       <TodayAttendanceCard userId={user.id} />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
-        <StatCard label="Present" value={<>{stats.present}<span className="ml-1 text-sm font-medium text-muted">/ {stats.workingDays} days</span></>} />
+        <StatCard label="Present" value={<>{dayNum(log.codes.present)}<span className="ml-1 text-sm font-medium text-muted">/ {stats.workingDays} days</span></>} />
         <StatCard label="Average day" value={stats.workedDays ? formatDuration(stats.workMinutes / stats.workedDays) : "—"} sub={`${formatDuration(stats.workMinutes)} total`} />
         <StatCard label="Late arrivals" value={stats.lateCount} />
         <StatCard label="Half days" value={stats.halfDays} />
-        <StatCard label="Absent" value={stats.absent} tone={stats.absent ? "alert" : "default"} />
-        <StatCard label="Leave taken" value={stats.leaveDays} />
+        <StatCard label="Loss of pay" value={dayNum(log.codes.lop)} tone={log.codes.lop ? "alert" : "default"} />
+        <StatCard label="Leave taken" value={dayNum(log.codes.leave)} />
         <StatCard label="Missing check-out" value={stats.missingCheckout} tone={stats.missingCheckout ? "alert" : "default"} />
       </div>
 
@@ -154,7 +159,8 @@ export default async function MyAttendancePage({ searchParams }: { searchParams:
             action={<CalendarLegend />}
           />
           <CardBody>
-            <MonthCalendar days={days} today={today} />
+            <MonthCalendar days={days} today={today} codes={codes} />
+            <CodeTotals codes={codes} tally={log.codes} />
           </CardBody>
         </Card>
 
@@ -222,7 +228,7 @@ export default async function MyAttendancePage({ searchParams }: { searchParams:
 
       <Card>
         <CardHeader title="Daily log" subtitle={`${fmtDate(`${month}-01`, "MMMM yyyy")} · ${elapsed.length} days`} />
-        <TableWrap phone={[1, 2, 3, "last"]} tablet={[1, 2, 3, 8, "last"]}>
+        <TableWrap phone={[1, 2, 3, "last"]} tablet={[1, 2, 3, 8, "last"]} laptop={[1, 2, 3, 4, 5, 8, 9, "last"]}>
           <THead>
             <Th>Date</Th>
             <Th>Check-in</Th>
@@ -233,9 +239,10 @@ export default async function MyAttendancePage({ searchParams }: { searchParams:
             <Th>Late / early</Th>
             <Th>Worked</Th>
             <Th>Status</Th>
+            <Th>Code</Th>
           </THead>
           <tbody>
-            {elapsed.length === 0 && <EmptyRow colSpan={9}>This month hasn&apos;t started yet.</EmptyRow>}
+            {elapsed.length === 0 && <EmptyRow colSpan={10}>This month hasn&apos;t started yet.</EmptyRow>}
             {[...elapsed].reverse().map((d) => {
               const quiet = d.cls.key === "weekend" || d.cls.key === "holiday";
               return (
@@ -272,6 +279,12 @@ export default async function MyAttendancePage({ searchParams }: { searchParams:
                   </Td>
                   <Td>
                     <DayChips cls={d.cls} />
+                  </Td>
+                  <Td>
+                    <span title={d.code.note}>
+                      <DayCodes day={d.code} codes={codes} />
+                    </span>
+                    {d.code.marked && <div className="mt-1 text-[11px] text-muted">Marked{d.code.byName ? ` by ${d.code.byName}` : ""}</div>}
                   </Td>
                 </Tr>
               );

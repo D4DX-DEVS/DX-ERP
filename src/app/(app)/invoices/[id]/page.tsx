@@ -97,7 +97,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
         name: client?.name ?? "Unknown client",
         contactPerson: client?.contactPerson ?? undefined,
         lines: formatAddress(client?.address ?? undefined),
-        gstin: client?.gstin ?? undefined,
+        gstin: (inv.clientGstin ?? client?.gstin) || undefined,
         email: client?.email ?? undefined,
         phone: client?.phone ?? undefined,
       };

@@ -24,6 +24,41 @@ export interface MovementCategory {
   active: boolean;
 }
 
+/**
+ * How a day marked with an attendance code counts (summary and payroll): present, paid leave, a paid day off that is
+ * not a working day, loss of pay — full or half day (the other half of a half-day code counts as present).
+ */
+export const ATTENDANCE_CODE_KINDS = ["present", "leave", "half_leave", "unpaid", "half_unpaid", "off"] as const;
+export type AttendanceCodeKind = (typeof ATTENDANCE_CODE_KINDS)[number];
+
+/** A muster-roll code (P, WO, CL, LOP …) the admin marks days with. */
+export interface AttendanceCode {
+  /** Stable id, generated once: marks store it, so the short code and name can be edited safely. */
+  key: string;
+  /** Short code shown in the muster roll, e.g. "HLOP". */
+  code: string;
+  label: string;
+  /** Cell background, "#rrggbb". */
+  color: string;
+  kind: AttendanceCodeKind;
+  /** Approved leave of this leave-type code fills days with this code (full-day kinds for full days, half-day kinds for half days). */
+  leaveType?: string;
+  active: boolean;
+}
+
+/** Code keys used to fill days nobody marked, from check-ins, leave, holidays and weekly offs. */
+export interface AttendanceAutoCodes {
+  present: string;
+  /** Worked under full-day hours, or half-day leave without a check-in. */
+  halfDay: string;
+  absent: string;
+  weeklyOff: string;
+  holiday: string;
+  /** Paid leave whose leave type no code is linked to (full day / half day). */
+  leave: string;
+  halfLeave: string;
+}
+
 export interface DocumentCategory {
   key: string;
   label: string;
@@ -140,6 +175,10 @@ export interface AppSettings {
      */
     trackingStartDate: string;
   };
+  attendanceCodes: {
+    codes: AttendanceCode[];
+    auto: AttendanceAutoCodes;
+  };
   movement: {
     categories: MovementCategory[];
     overdueGraceMinutes: number;
@@ -249,6 +288,23 @@ export const DEFAULT_SETTINGS: AppSettings = {
     allowSelfCheckIn: true,
     qrCheckIn: false,
     trackingStartDate: "",
+  },
+  attendanceCodes: {
+    codes: [
+      { key: "wo", code: "WO", label: "Weekly off", color: "#111827", kind: "off", active: true },
+      { key: "comp", code: "Comp", label: "Compensatory", color: "#1F2937", kind: "leave", leaveType: "CO", active: true },
+      { key: "hl", code: "HL", label: "Half day leave", color: "#6B21A8", kind: "half_leave", active: true },
+      { key: "lop", code: "LOP", label: "Loss of pay", color: "#DC2626", kind: "unpaid", leaveType: "LOP", active: true },
+      { key: "x", code: "X", label: "No pay", color: "#6B7280", kind: "unpaid", active: true },
+      { key: "hlop", code: "HLOP", label: "Half day loss of pay", color: "#EF4444", kind: "half_unpaid", leaveType: "LOP", active: true },
+      { key: "hml", code: "HML", label: "Half day medical leave", color: "#86EFAC", kind: "half_leave", leaveType: "SL", active: true },
+      { key: "p", code: "P", label: "Present in office", color: "#16A34A", kind: "present", active: true },
+      { key: "od", code: "OD", label: "On duty", color: "#2563EB", kind: "present", active: true },
+      { key: "l", code: "L", label: "Company provided leave", color: "#B91C1C", kind: "off", active: true },
+      { key: "cl", code: "CL", label: "Casual leave", color: "#F97316", kind: "leave", leaveType: "CL", active: true },
+      { key: "ml", code: "ML", label: "Medical leave", color: "#EAB308", kind: "leave", leaveType: "SL", active: true },
+    ],
+    auto: { present: "p", halfDay: "hlop", absent: "lop", weeklyOff: "wo", holiday: "l", leave: "cl", halfLeave: "hl" },
   },
   movement: {
     categories: [

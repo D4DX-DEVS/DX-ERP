@@ -55,7 +55,7 @@ export async function invoicePdf(inv: IInvoice, { showContract }: { showContract
         address: addressLines(client?.address ?? undefined),
         phone: client?.phone ?? undefined,
         email: client?.email ?? undefined,
-        gstin: client?.gstin ?? undefined,
+        gstin: (inv.clientGstin ?? client?.gstin) || undefined,
       };
   const milestone = project?.milestones.find((m) => m._id === inv.milestone);
   const term = settings.paymentTerms.find((t) => t.days === inv.paymentTermDays)?.label ?? `${inv.paymentTermDays} days`;

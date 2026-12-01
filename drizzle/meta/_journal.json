@@ -71,6 +71,48 @@
       "when": 1795001907656,
       "tag": "0009_daily_updates",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1795756463124,
+      "tag": "0010_project_delivery_date",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1795775217777,
+      "tag": "0011_attendance_marks",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1795777322710,
+      "tag": "0012_attendance_mark_halves",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1796104141984,
+      "tag": "0013_invoice_client_gstin",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1796106612191,
+      "tag": "0014_bills",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1796107129514,
+      "tag": "0015_bill_currency",
+      "breakpoints": true
     }
   ]
 }

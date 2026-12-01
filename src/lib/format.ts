@@ -19,6 +19,14 @@ export function inr(amount: number | null | undefined, paise = false): string {
   return (paise ? inrFormatter2 : inrFormatter).format(amount);
 }
 
+const usdFormatter = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** $1,234.50 (company bills paid in dollars). */
+export function usd(amount: number | null | undefined): string {
+  if (amount == null || Number.isNaN(amount)) return "—";
+  return usdFormatter.format(amount);
+}
+
 /** ₹42.6 L, ₹1.2 Cr, ₹85,000 */
 export function inrCompact(amount: number | null | undefined): string {
   if (amount == null || Number.isNaN(amount)) return "—";

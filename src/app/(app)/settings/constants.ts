@@ -14,6 +14,7 @@ export const SECTIONS: SectionDef[] = [
   { key: "gst", label: "GST & bank details", description: "GSTIN, PAN and the bank account printed on tax invoices.", permission: "settings.manage" },
   { key: "organization", label: "Departments & designations", description: "The organisation structure used across staff records and assets.", permission: "settings.manage" },
   { key: "attendance", label: "Working days & attendance", description: "Working days, office hours and attendance rules.", permission: "settings.manage" },
+  { key: "attendance-codes", label: "Attendance codes", description: "Muster-roll codes (P, WO, CL, LOP…), how each day counts for pay, and the code unmarked days get.", permission: "settings.manage" },
   { key: "holidays", label: "Holidays", description: "Company holidays and optional holidays by year.", permission: "settings.manage" },
   { key: "leave", label: "Leave policies", description: "Leave categories, quotas and leave-year rules.", permission: "settings.manage" },
   { key: "payroll", label: "Payroll & stipend components", description: "Earning and deduction components, pay day and loss-of-pay basis.", permission: "settings.manage" },

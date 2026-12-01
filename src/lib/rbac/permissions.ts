@@ -76,6 +76,7 @@ export const PERMISSION_GROUPS = [
       ["expenses.view_all", "View all expenses"],
       ["expenses.approve", "Approve or reject expenses"],
       ["expenses.pay", "Record expense payments and reimbursements"],
+      ["bills.manage", "Record company bills (tools, hosting, subscriptions) and download monthly reports"],
       ["payroll.view", "View payroll and stipend runs"],
       ["payroll.prepare", "Prepare payroll and stipend runs"],
       ["payroll.approve", "Approve payroll and stipend runs"],
@@ -180,7 +181,8 @@ const without = (list: Permission[], remove: Permission[]) => list.filter((p) =>
 
 export const DEFAULT_ROLE_PERMISSIONS: Record<RoleKey, Permission[]> = {
   super_admin: ALL_PERMISSIONS,
-  management: without(ALL_PERMISSIONS, ["settings.manage", "roles.manage", "backup.manage", "users.manage", ...SUPER_ADMIN_ONLY, ...QA_ROLE_ONLY]),
+  // Company bills stay with the super admin until a role is given them under Roles.
+  management: without(ALL_PERMISSIONS, ["settings.manage", "roles.manage", "backup.manage", "users.manage", "bills.manage", ...SUPER_ADMIN_ONLY, ...QA_ROLE_ONLY]),
   hr: [
     "staff.view",
     "staff.create",

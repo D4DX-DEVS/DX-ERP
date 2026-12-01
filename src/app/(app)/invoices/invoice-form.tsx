@@ -23,6 +23,7 @@ export interface ClientOption {
   name: string;
   clientNo: string;
   state?: string;
+  gstin?: string;
 }
 
 export interface MilestoneOption {
@@ -56,6 +57,7 @@ export interface InvoiceFormInitial {
   dueDate: string;
   discount: string;
   placeOfSupply: string;
+  clientGstin: string;
   notes: string;
   terms: string;
   items: { description: string; quantity: string; rate: string; taxes: TaxRate[] }[];
@@ -114,6 +116,7 @@ export function InvoiceForm({
   const [dueDate, setDueDate] = useState(initial.dueDate);
   const [discount, setDiscount] = useState(initial.discount);
   const [placeOfSupply, setPlaceOfSupply] = useState(initial.placeOfSupply);
+  const [clientGstin, setClientGstin] = useState(initial.clientGstin);
   const [lines, setLines] = useState<Line[]>(() =>
     initial.items.map((it) => ({ description: it.description, quantity: it.quantity, rate: it.rate, taxes: it.taxes.map(taxLabel) })),
   );
@@ -138,6 +141,7 @@ export function InvoiceForm({
     setContract("");
     setMilestone("");
     if (!placeOfSupply) setPlaceOfSupply(clients.find((c) => c.id === id)?.state ?? "");
+    setClientGstin(clients.find((c) => c.id === id)?.gstin ?? "");
   }
 
   function pickProject(id: string) {
@@ -242,6 +246,18 @@ export function InvoiceForm({
             )}
             <Field label="Place of supply" name="placeOfSupply" hint="State used for GST, e.g. Kerala.">
               <Input id="placeOfSupply" name="placeOfSupply" value={placeOfSupply} onChange={(e) => setPlaceOfSupply(e.target.value)} maxLength={100} />
+            </Field>
+            <Field label="Client GSTIN" name="clientGstin" hint="Optional. Printed on the invoice; filled in from the client record when it has one.">
+              <Input
+                id="clientGstin"
+                name="clientGstin"
+                value={clientGstin}
+                onChange={(e) => setClientGstin(e.target.value.toUpperCase())}
+                maxLength={15}
+                placeholder="e.g. 32ABCDE1234F1Z5"
+                className="uppercase"
+                autoComplete="off"
+              />
             </Field>
           </FormGrid>
         </CardBody>

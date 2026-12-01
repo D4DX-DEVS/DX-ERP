@@ -1,5 +1,7 @@
 import { audit } from "@/lib/audit";
 import { getCurrentUser } from "@/lib/auth/session";
+import { codeViews } from "@/lib/domain/attendance-codes";
+import { getSettings } from "@/lib/settings";
 import { exportResponse, isExportFormat } from "@/lib/export";
 import { idParam, param, type SearchParams } from "@/lib/query";
 import { fmtDate, monthKey } from "@/lib/time";
@@ -21,7 +23,8 @@ export async function GET(request: Request) {
   const q = param(sp, "q");
   const dept = idParam(sp, "dept");
 
-  const { rows, departments } = await loadSummary(access, { month, q, dept });
+  const [{ rows, departments }, settings] = await Promise.all([loadSummary(access, { month, q, dept }), getSettings()]);
+  const codes = codeViews(settings.attendanceCodes).filter((c) => c.active || rows.some((r) => r.codes.counts[c.key]));
   await audit(user, { action: "export", entity: "attendance", ref: month, summary: `Exported the attendance summary for ${fmtDate(`${month}-01`, "MMMM yyyy")} (${rows.length} people, ${format.toUpperCase()})` });
 
   return exportResponse({
@@ -36,10 +39,10 @@ export async function GET(request: Request) {
       { header: "Department", value: (r) => r.department ?? "", width: 18 },
       { header: "Type", value: (r) => r.personType },
       { header: "Working days", type: "number", value: (r) => r.summary.workingDays },
-      { header: "Present", type: "number", value: (r) => r.summary.present },
-      { header: "Half days", type: "number", value: (r) => r.summary.halfDays },
-      { header: "Absent", type: "number", value: (r) => r.summary.absent },
-      { header: "Leave", type: "number", value: (r) => r.summary.leaveDays },
+      ...codes.map((c) => ({ header: c.code, type: "number" as const, value: (r: (typeof rows)[number]) => r.codes.counts[c.key] ?? 0 })),
+      { header: "Present", type: "number", value: (r) => r.codes.present },
+      { header: "Leave", type: "number", value: (r) => r.codes.leave },
+      { header: "Loss of pay", type: "number", value: (r) => r.codes.lop },
       { header: "Late", type: "number", value: (r) => r.summary.lateCount },
       { header: "Early departures", type: "number", value: (r) => r.summary.earlyCount },
       { header: "Missing check-out", type: "number", value: (r) => r.summary.missingCheckout },

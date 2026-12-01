@@ -3,10 +3,12 @@ import { and, eq, gte, lte, ne } from "drizzle-orm";
 import type { AppSettings } from "@/lib/config-defaults";
 import { db } from "@/lib/db";
 import { workCalendar } from "@/lib/domain/calendar";
-import { Attendance, LeaveRequest, Movement, type IAttendance } from "@/lib/models";
+import { dayCode, tallyCodes, type CodeTally } from "@/lib/domain/attendance-codes";
+import { Attendance, LeaveRequest, Movement, User, type IAttendance } from "@/lib/models";
 import { inList } from "@/lib/sql";
 import { eachDay, monthRange } from "@/lib/time";
 import { classifyDay, provisionalWork, summarizeDays, type DayClass, type DaySummary } from "./day";
+import { leaveSpansByUser, leaveTypeInfo, marksIn } from "./codes";
 import { buildLeaveDayMap } from "./leave-days";
 
 export interface LogMovement {
@@ -32,6 +34,8 @@ export interface LogDay {
   worked: number | null;
   /** Today while the clock runs (checked in, not on a break or a movement that stops it): `worked` was measured at this epoch ms and keeps counting. */
   runningAt: number | null;
+  /** Muster-roll code (admin's mark, else automatic); `code: null` before joining or when there is nothing to show yet. */
+  code: { code: string | null; code2: string | null; marked: boolean; note?: string; byName?: string };
 }
 
 export interface MonthLog {
@@ -41,16 +45,18 @@ export interface MonthLog {
   /** Days up to today (or the whole month when it is over). */
   elapsed: LogDay[];
   stats: DaySummary;
+  /** Codes of the elapsed days (what payroll counts). */
+  codes: CodeTally;
 }
 
 /**
  * One person's attendance month: every day classified (present / late / leave / holiday / absent …) with worked
- * minutes and movements. Four queries, whatever the month length. Shared by My attendance and the staff profile.
+ * minutes, movements and its muster-roll code. Seven queries, whatever the month length. Shared by My attendance and the staff profile.
  */
 export async function loadMonthLog(userId: string, month: string, settings: AppSettings, today: string, now: Date): Promise<MonthLog> {
   const { from, to } = monthRange(month);
   const last = to < today ? to : today;
-  const [records, movements, leaves, cal] = await Promise.all([
+  const [records, movements, leaves, cal, marks, types, [person]] = await Promise.all([
     db()
       .select({
         date: Attendance.date,
@@ -87,11 +93,17 @@ export async function loadMonthLog(userId: string, month: string, settings: AppS
         endDate: LeaveRequest.endDate,
         halfDay: LeaveRequest.halfDay,
         leaveTypeName: LeaveRequest.leaveTypeName,
+        leaveType: LeaveRequest.leaveType,
       })
       .from(LeaveRequest)
       .where(and(eq(LeaveRequest.user, userId), eq(LeaveRequest.status, "approved"), lte(LeaveRequest.startDate, to), gte(LeaveRequest.endDate, from))),
     workCalendar(settings, from, to),
+    marksIn([userId], from, to),
+    leaveTypeInfo(),
+    db().select({ joiningDate: User.joiningDate }).from(User).where(eq(User._id, userId)).limit(1),
   ]);
+  const spans = leaveSpansByUser(leaves, types).get(userId) ?? [];
+  const userMarks = marks.get(userId);
 
   const leaveMap = buildLeaveDayMap(leaves, settings, cal, from, to).get(userId);
   const recByDate = new Map(records.map((r) => [r.date, r]));
@@ -114,10 +126,25 @@ export async function loadMonthLog(userId: string, month: string, settings: AppS
         if (!stopped) runningAt = now.getTime();
       }
     }
+    const mark = userMarks?.get(date);
+    const employed = !person?.joiningDate || date >= person.joiningDate;
+    const resolved = employed
+      ? dayCode(settings.attendanceCodes, {
+          date,
+          today,
+          cal,
+          countWeekendsInLeave: settings.leave.countWeekendsInLeave,
+          trackingStartDate: settings.attendance.trackingStartDate,
+          att,
+          leaves: spans,
+          mark,
+        })
+      : { code: null, code2: null, marked: false, working: cal.isWorkingDay(date) };
     return {
       date,
       att,
       cls,
+      code: { code: resolved.code, code2: resolved.code2, marked: resolved.marked, note: resolved.marked ? mark?.note : undefined, byName: resolved.marked ? mark?.byName : undefined },
       holidayName: cal.holidays.get(date),
       leaveLabel: l?.typeName,
       worked,
@@ -126,5 +153,15 @@ export async function loadMonthLog(userId: string, month: string, settings: AppS
     };
   });
   const elapsed = days.filter((d) => d.date <= last);
-  return { from, to, days, elapsed, stats: summarizeDays(elapsed.map((d) => ({ key: d.cls.key, att: d.att }))) };
+  return {
+    from,
+    to,
+    days,
+    elapsed,
+    stats: summarizeDays(elapsed.map((d) => ({ key: d.cls.key, att: d.att }))),
+    codes: tallyCodes(
+      settings.attendanceCodes,
+      elapsed.map((d) => ({ code: d.code.code, code2: d.code.code2, marked: d.code.marked, working: cal.isWorkingDay(d.date) })),
+    ),
+  };
 }

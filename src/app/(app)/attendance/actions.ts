@@ -7,14 +7,15 @@ import { ActionError, actionPermission, actionUser, parse, runAction, type Actio
 import { audit, diff } from "@/lib/audit";
 import { can, isStaff, type CurrentUser } from "@/lib/auth/session";
 import { recalcAttendanceDay } from "@/lib/domain/attendance-calc";
+import { fitsHalf } from "@/lib/domain/attendance-codes";
 import { workCalendar } from "@/lib/domain/calendar";
 import { requireKioskScan } from "@/lib/domain/kiosk";
 import { db } from "@/lib/db";
-import { Attendance, AttendanceCorrection, LeaveRequest, Movement, User, newId, type IAttendance, type IAttendanceCorrection } from "@/lib/models";
+import { Attendance, AttendanceCorrection, AttendanceMark, LeaveRequest, Movement, User, newId, type IAttendance, type IAttendanceCorrection } from "@/lib/models";
 import { managerOf, notify, usersWithPermission } from "@/lib/notify";
 import { getSettings } from "@/lib/settings";
 import { isUniqueViolation, jsonPush } from "@/lib/sql";
-import { fmtDate, fmtTime, todayKey, zonedDateTime } from "@/lib/time";
+import { addDays, fmtDate, fmtTime, todayKey, zonedDateTime } from "@/lib/time";
 import { isObjectId, zs } from "@/lib/validation";
 import { STAFF_TYPES } from "./_lib/access";
 import { leaveDaysIn } from "./_lib/leave-days";
@@ -476,4 +477,103 @@ export async function saveManualAttendance(input: Record<string, unknown>): Prom
     );
     return { id: attendanceId };
   }, "Attendance saved");
+}
+
+/* ------------------------------------------------------------------ */
+/* Muster-roll codes (attendance.manage)                               */
+/* ------------------------------------------------------------------ */
+
+const markSchema = z.object({
+  userId: zs.id("Person"),
+  date: zs.date("Date"),
+  /** Code key; empty = clear the mark (the day goes back to its automatic code). */
+  code: zs.optText(80),
+  /** Which part of the day the code is for. */
+  half: z.preprocess((v) => v || "day", z.enum(["day", "first", "second"])),
+  /** When marking one half: the other half's current code (kept for that half). */
+  other: zs.optText(80),
+  note: zs.optText(300),
+});
+
+/**
+ * Marks one person's day — or one half of it — with a muster-roll code (P, WO, CL, LOP …), or clears the mark. A day
+ * marked half by half stores the first half in `code` and the second in `code2`; payroll averages the two.
+ */
+export async function markAttendanceDay(input: Record<string, unknown>): Promise<ActionResult<null>> {
+  return runAction(async () => {
+    const actor = await actionPermission("attendance.manage");
+    const data = parse(markSchema, input);
+    const settings = await getSettings();
+    const codes = settings.attendanceCodes.codes;
+    const code = data.code ? codes.find((c) => c.key === data.code) : undefined;
+    if (data.code && !code?.active) throw new ActionError("That code is not available. Reload the page and pick another.");
+    if (data.half !== "day" && !code) throw new ActionError("Pick a code for this half of the day.");
+    if (data.half !== "day" && code && !fitsHalf(code.kind)) throw new ActionError(`${code.code} already describes a half day. Mark it with "Whole day", or pick a code for this half.`);
+    // One half: the other half keeps its code (a half-day code there means its worked half, i.e. present).
+    let first = code?.key;
+    let second: string | null = null;
+    if (code && data.half !== "day") {
+      const kept = data.other ? codes.find((c) => c.key === data.other) : undefined;
+      const other = kept && fitsHalf(kept.kind) ? kept.key : settings.attendanceCodes.auto.present;
+      first = data.half === "first" ? code.key : other;
+      second = data.half === "first" ? other : code.key;
+      if (second === first) second = null;
+    }
+    if (data.date > addDays(todayKey(), 62)) throw new ActionError("Days can be marked up to two months ahead.", { date: "Too far ahead" });
+
+    const [person] = await db()
+      .select({ _id: User._id, name: User.name, employeeId: User.employeeId, personType: User.personType })
+      .from(User)
+      .where(eq(User._id, data.userId))
+      .limit(1);
+    if (!person || !STAFF_TYPES.includes(person.personType)) throw new ActionError("Select a staff member.", { userId: "Select a staff member" });
+    if (person._id === actor.id) throw new ActionError("You can't mark your own attendance. Ask another administrator.");
+
+    const [existing] = await db()
+      .select({ _id: AttendanceMark._id, code: AttendanceMark.code, code2: AttendanceMark.code2 })
+      .from(AttendanceMark)
+      .where(and(eq(AttendanceMark.user, person._id), eq(AttendanceMark.date, data.date)))
+      .limit(1);
+    const one = (key?: string | null) => {
+      const c = key ? codes.find((x) => x.key === key) : undefined;
+      return c ? `${c.code} (${c.label})` : "automatic";
+    };
+    const label = (key?: string | null, key2?: string | null) => (key && key2 ? `${one(key)} first half, ${one(key2)} second half` : one(key));
+    if (!code || !first) {
+      if (!existing) return null;
+      await db().delete(AttendanceMark).where(eq(AttendanceMark._id, existing._id));
+    } else {
+      await db()
+        .insert(AttendanceMark)
+        .values({ user: person._id, date: data.date, code: first, code2: second, note: data.note, by: actor._id, byName: actor.name })
+        .onConflictDoUpdate({
+          target: [AttendanceMark.user, AttendanceMark.date],
+          set: { code: first, code2: second, note: data.note ?? null, by: actor._id, byName: actor.name, updatedAt: new Date() },
+        });
+    }
+
+    const from = label(existing?.code, existing?.code2);
+    const to = code ? label(first, second) : label(null);
+    await audit(actor, {
+      action: "update",
+      entity: "attendance",
+      entityId: existing?._id,
+      ref: `${person.employeeId} ${data.date}`,
+      summary: `Marked ${person.name} on ${fmtDate(data.date)} as ${to}${data.note ? `: ${data.note}` : ""}`,
+      changes: [{ field: "code", from, to }],
+    });
+    if (from !== to) {
+      await notify(
+        [person._id],
+        {
+          type: "attendance",
+          title: "Attendance marked",
+          body: (code ? `${actor.name} marked ${fmtDate(data.date)} as ${to}.${data.note ? ` Note: ${data.note}` : ""}` : `${actor.name} removed the mark on ${fmtDate(data.date)}; it now follows your check-ins and leave.`).slice(0, 500),
+          link: "/attendance",
+        },
+        [actor._id],
+      );
+    }
+    return null;
+  }, "Attendance marked");
 }

@@ -8,13 +8,14 @@ import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { cn } from "@/lib/cn";
 import { kioskStatus } from "@/lib/domain/kiosk";
-import { Asset, AttendanceKiosk, Backup, Department, Designation, Expense, Holiday, Lead, LeaveBalance, LeaveRequest, LeaveType, StoredFile, User } from "@/lib/models";
+import { Asset, AttendanceKiosk, AttendanceMark, Backup, Department, Designation, Expense, Holiday, Lead, LeaveBalance, LeaveRequest, LeaveType, StoredFile, User } from "@/lib/models";
 import { namesFor, peopleOptions } from "@/lib/people";
 import { param, type SearchParams } from "@/lib/query";
 import { getSettings } from "@/lib/settings";
 import { jsonLength } from "@/lib/sql";
 import { timeAgo, todayKey } from "@/lib/time";
 import { BackupPanel, type BackupRow } from "./backup-panel";
+import { AttendanceCodesForm } from "./attendance-codes-form";
 import { KioskCard } from "./kiosk-card";
 import { EMPLOYMENT_CATEGORIES, PIPELINE_CATEGORIES, PROJECT_CATEGORIES, SECTIONS, TASK_CATEGORIES } from "./constants";
 import { statusUsage } from "./helpers";
@@ -149,6 +150,17 @@ async function SectionBody({ section, sp, user }: { section: string; sp: SearchP
           />
         </>
       );
+    }
+
+    case "attendance-codes": {
+      const [types, firsts, seconds] = await Promise.all([
+        db().select({ code: LeaveType.code, name: LeaveType.name }).from(LeaveType).orderBy(asc(LeaveType.order), asc(LeaveType.name)),
+        groupCounts(db().select({ key: AttendanceMark.code, n: count() }).from(AttendanceMark).groupBy(AttendanceMark.code)),
+        groupCounts(db().select({ key: AttendanceMark.code2, n: count() }).from(AttendanceMark).groupBy(AttendanceMark.code2)),
+      ]);
+      const usage = { ...firsts };
+      for (const [k, n] of Object.entries(seconds)) usage[k] = (usage[k] ?? 0) + n;
+      return <AttendanceCodesForm key={stamp(settings.attendanceCodes)} config={settings.attendanceCodes} leaveTypes={types} usage={usage} />;
     }
 
     case "holidays": {

@@ -39,6 +39,35 @@ export function projectHealth(input: {
   return "ok";
 }
 
+export interface DeliveryStatus {
+  /** "Late by 3 days" */
+  label: string;
+  /** "3d late", for narrow table cells. */
+  short: string;
+  tone: "green" | "red";
+}
+
+/**
+ * Delivery against the target date: on time / early / late once a delivery date is entered, overdue while an open
+ * project is past its target without one. Nothing without a target date.
+ */
+export function deliveryStatus(input: { targetDate?: string | null; deliveryDate?: string | null; closed: boolean; today: string }): DeliveryStatus | undefined {
+  const { targetDate, deliveryDate, closed, today } = input;
+  if (!targetDate) return undefined;
+  const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
+  if (deliveryDate) {
+    const late = diffDays(targetDate, deliveryDate);
+    if (late > 0) return { label: `Late by ${days(late)}`, short: `${late}d late`, tone: "red" };
+    if (late < 0) return { label: `Early by ${days(-late)}`, short: `${-late}d early`, tone: "green" };
+    return { label: "On time", short: "On time", tone: "green" };
+  }
+  if (!closed && targetDate < today) {
+    const overdue = diffDays(targetDate, today);
+    return { label: `Overdue by ${days(overdue)}`, short: `${overdue}d overdue`, tone: "red" };
+  }
+  return undefined;
+}
+
 export interface TaskStatRow {
   status: string;
   count: number;

@@ -4,7 +4,7 @@ import { Download, Plus } from "lucide-react";
 import { and, asc, desc, eq, gte, isNotNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { can, isStaff, requireUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
-import { Department, Expense, Project } from "@/lib/models";
+import { Bill, Department, Expense, Project } from "@/lib/models";
 import { inList, jsonHasField } from "@/lib/sql";
 import { getSettings } from "@/lib/settings";
 import { namesFor, peopleOptions } from "@/lib/people";
@@ -21,7 +21,7 @@ import { ChipFilters, ClearFilters, DateFilter, FilterBar, Pagination, SearchInp
 import { LinkTabs } from "@/components/ui/tabs";
 import { Menu } from "@/components/ui/menu";
 import { HBarList } from "@/components/ui/charts";
-import { allowedViews, expenseFilters, EXPENSE_STATUSES, resolveView, type ExpenseView } from "./data";
+import { expenseFilters, expenseTabCounts, expenseTabs, EXPENSE_STATUSES, resolveView } from "./data";
 import { ApproveExpenseButton, PayExpenseDialog, RejectExpenseButton } from "./expense-actions";
 import { EXPENSE_TYPE_LABEL } from "./constants";
 
@@ -38,8 +38,6 @@ async function totalOf(match: SQL | undefined): Promise<Total> {
   const [row] = await db().select({ amount: sumAmount, count: sql<number>`count(*)`.mapWith(Number) }).from(Expense).where(match);
   return { amount: row?.amount ?? 0, count: row?.count ?? 0 };
 }
-
-const VIEW_LABEL: Record<ExpenseView, string> = { mine: "My expenses", all: "All expenses", approve: "Approvals", pay: "To pay" };
 
 const SORTS = {
   date: { label: "Date (newest)", order: [desc(Expense.date), desc(Expense.createdAt)] },
@@ -63,7 +61,6 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
 
   const viewAll = can(user, "expenses.view_all");
   const approve = can(user, "expenses.approve");
-  const pay = can(user, "expenses.pay");
   const staff = isStaff(user);
   const today = todayKey();
   const month = monthRange(monthKey());
@@ -74,7 +71,8 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
   const showAside = view === "mine" || view === "all";
   const settings = await getSettings();
 
-  const [rows, total, byStatus, byCategory, recorded, waiting, toReimburse, charged, approvalCount, payCount, pendingForMe, projects, departments, people] = await Promise.all([
+  const bills = can(user, "bills.manage");
+  const [rows, total, byStatus, byCategory, recorded, waiting, toReimburse, charged, tabCounts, billsMonth, pendingForMe, projects, departments, people] = await Promise.all([
     db()
       .select({
         _id: Expense._id,
@@ -105,8 +103,14 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
       .from(Expense)
       .where(and(scope, isNotNull(Expense.project), inList(Expense.status, ["approved", "paid"]), gte(Expense.date, month.from), lte(Expense.date, month.to)))
       .groupBy(Expense.project),
-    approve ? db().$count(Expense, and(eq(Expense.status, "submitted"), ne(Expense.user, user._id))) : Promise.resolve(0),
-    pay ? db().$count(Expense, eq(Expense.status, "approved")) : Promise.resolve(0),
+    expenseTabCounts(user),
+    bills
+      ? db()
+          .select({ amount: sql<number>`coalesce(sum(${Bill.amountInr}), 0)`.mapWith(Number), count: sql<number>`count(*)`.mapWith(Number) })
+          .from(Bill)
+          .where(and(gte(Bill.date, month.from), lte(Bill.date, month.to)))
+          .then(([r]) => r)
+      : Promise.resolve(null),
     approve && view !== "approve"
       ? db()
           .select({ _id: Expense._id, user: Expense.user, amount: Expense.amount, category: Expense.category, receipts: Expense.receipts })
@@ -133,12 +137,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
   const hasFilters = ["status", "category", "project", "department", "person", "from", "to", "q"].some((k) => param(sp, k));
   const scopeLabel = viewAll ? "Everyone" : "You";
 
-  const tabs = allowedViews(user).map((v) => ({
-    href: `/expenses?view=${v}`,
-    label: v === "mine" && (viewAll || approve) ? "My expenses" : VIEW_LABEL[v],
-    active: v === view,
-    count: v === "approve" ? approvalCount : v === "pay" ? payCount : undefined,
-  }));
+  const tabs = expenseTabs(user, view, tabCounts);
 
   const exportHref = (format: string) => {
     const q = new URLSearchParams({ view, format });
@@ -303,6 +302,27 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
         </Card>
 
         <aside className="flex min-w-0 flex-col gap-4">
+          {billsMonth && view === "all" && (
+            <Card>
+              <CardHeader title={`Company bills · ${fmtDate(month.from, "MMMM")}`} subtitle="Tools, hosting and other running costs" href="/expenses/bills" hrefLabel="Open bills" />
+              <CardBody>
+                <dl className="flex flex-col gap-2 text-[13px]">
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-muted">Bills · {plural(billsMonth.count, "entry", "entries")}</dt>
+                    <dd className="font-semibold tabular">{inr(billsMonth.amount)}</dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-muted">Claims recorded</dt>
+                    <dd className="font-semibold tabular">{inr(recorded.amount)}</dd>
+                  </div>
+                  <div className="flex justify-between gap-2 border-t border-line-soft pt-2 text-sm">
+                    <dt className="font-semibold text-ink">Total spend this month</dt>
+                    <dd className="font-bold text-ink tabular">{inr(billsMonth.amount + recorded.amount)}</dd>
+                  </div>
+                </dl>
+              </CardBody>
+            </Card>
+          )}
           {showAside && (
             <Card>
               <CardHeader title="By category" subtitle={hasFilters ? "For the current filters" : "All time"} />

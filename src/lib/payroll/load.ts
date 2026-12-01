@@ -3,6 +3,7 @@ import { and, asc, eq, getTableColumns, gte, lte, ne, or, sql, type Column, type
 import { db } from "@/lib/db";
 import {
   Attendance,
+  AttendanceMark,
   Department,
   Designation,
   Expense,
@@ -19,16 +20,17 @@ import {
 } from "@/lib/models";
 import { inList, jsonHasField, jsonPath, notInList } from "@/lib/sql";
 import { getSettings } from "@/lib/settings";
+import { dayCode, dayValue, type LeaveSpanForCode } from "@/lib/domain/attendance-codes";
 import { workCalendar } from "@/lib/domain/calendar";
 import { EXITED_STATUSES } from "@/lib/people";
-import { fmtDate, todayKey, monthRange } from "@/lib/time";
+import { eachDay, fmtDate, todayKey, monthRange } from "@/lib/time";
 import { round2 } from "@/lib/format";
 import {
   computePay,
   countDays,
   employmentWindow,
   type AdvanceInput,
-  type LeaveSpan,
+  type DayCountInput,
   type ManualLines,
   type PayResult,
   type ReimbursementInput,
@@ -78,10 +80,9 @@ export async function buildPayslips(opts: { period: string; kind: PayrollKind; r
     window: null,
     basis,
     isWorkingDay: calendar.isWorkingDay,
-    leaves: [],
-    attendance: new Map<string, string>(),
-    trackingStartDate: settings.attendance.trackingStartDate || undefined,
+    days: new Map() as DayCountInput["days"],
   };
+  const codes = settings.attendanceCodes;
   const workingDays = countDays(emptyDays).totalDays;
 
   const users = await db()
@@ -134,16 +135,20 @@ export async function buildPayslips(opts: { period: string; kind: PayrollKind; r
   const ids = included.map((u) => u._id);
 
   const cutoff = today < to ? today : to;
-  const [leaveTypes, leaves, attendance, advances, expenses, designations, departments, activeRuns, stipendRuns] = await Promise.all([
-    db().select({ _id: LeaveType._id, paid: LeaveType.paid }).from(LeaveType),
+  const [leaveTypes, leaves, attendance, marks, advances, expenses, designations, departments, activeRuns, stipendRuns] = await Promise.all([
+    db().select({ _id: LeaveType._id, paid: LeaveType.paid, code: LeaveType.code }).from(LeaveType),
     db()
       .select({ user: LeaveRequest.user, startDate: LeaveRequest.startDate, endDate: LeaveRequest.endDate, halfDay: LeaveRequest.halfDay, leaveType: LeaveRequest.leaveType })
       .from(LeaveRequest)
       .where(and(inList(LeaveRequest.user, ids), eq(LeaveRequest.status, "approved"), lte(LeaveRequest.startDate, to), gte(LeaveRequest.endDate, from))),
     db()
-      .select({ user: Attendance.user, date: Attendance.date, status: Attendance.status })
+      .select({ user: Attendance.user, date: Attendance.date, status: Attendance.status, checkIn: Attendance.checkIn })
       .from(Attendance)
       .where(and(inList(Attendance.user, ids), gte(Attendance.date, from), lte(Attendance.date, cutoff))),
+    db()
+      .select({ user: AttendanceMark.user, date: AttendanceMark.date, code: AttendanceMark.code, code2: AttendanceMark.code2 })
+      .from(AttendanceMark)
+      .where(and(inList(AttendanceMark.user, ids), gte(AttendanceMark.date, from), lte(AttendanceMark.date, cutoff))),
     db()
       .select()
       .from(SalaryAdvance)
@@ -190,7 +195,7 @@ export async function buildPayslips(opts: { period: string; kind: PayrollKind; r
     for (const p of prior) paidOneTime.add(p.user);
   }
 
-  const paidType = new Map(leaveTypes.map((t) => [t._id, t.paid]));
+  const typeOf = new Map(leaveTypes.map((t) => [t._id, t]));
   const designationName = new Map(designations.map((d) => [d._id, d.name]));
   const departmentName = new Map(departments.map((d) => [d._id, d.name]));
   const group = <T extends { user: Id }>(rows: T[]) => {
@@ -200,6 +205,7 @@ export async function buildPayslips(opts: { period: string; kind: PayrollKind; r
   };
   const leavesBy = group(leaves);
   const attendanceBy = group(attendance);
+  const marksBy = group(marks);
   const advancesBy = group(advances);
   const expensesBy = group(expenses);
 
@@ -215,14 +221,33 @@ export async function buildPayslips(opts: { period: string; kind: PayrollKind; r
         : employmentWindow(period, { joined: u.joiningDate, left: u.exit?.lastWorkingDay });
     if (!window) continue;
 
-    const spans: LeaveSpan[] = (leavesBy.get(id) ?? []).map((l) => ({
+    const spans: LeaveSpanForCode[] = (leavesBy.get(id) ?? []).map((l) => ({
       start: l.startDate,
       end: l.endDate,
       halfDay: l.halfDay,
-      paid: paidType.get(l.leaveType) ?? true,
+      paid: typeOf.get(l.leaveType)?.paid ?? true,
+      typeCode: typeOf.get(l.leaveType)?.code,
     }));
-    const attendanceMap = new Map((attendanceBy.get(id) ?? []).map((a) => [a.date, a.status]));
-    const counts = countDays({ ...emptyDays, window, leaves: spans, attendance: attendanceMap });
+    // Each day's attendance code (marked, or filled in from attendance / leave / calendar) decides what it costs.
+    const attByDay = new Map((attendanceBy.get(id) ?? []).map((a) => [a.date, a]));
+    const markByDay = new Map((marksBy.get(id) ?? []).map((m) => [m.date, m]));
+    const days: DayCountInput["days"] = new Map();
+    const examineTo = window.end < cutoff ? window.end : cutoff;
+    for (const day of window.start <= examineTo ? eachDay(window.start, examineTo) : []) {
+      const r = dayCode(codes, {
+        date: day,
+        today,
+        cal: calendar,
+        countWeekendsInLeave: settings.leave.countWeekendsInLeave,
+        trackingStartDate: settings.attendance.trackingStartDate,
+        att: attByDay.get(day),
+        leaves: spans,
+        mark: markByDay.get(day),
+      });
+      const value = dayValue(codes, r);
+      if (value) days.set(day, { value, marked: r.marked });
+    }
+    const counts = countDays({ ...emptyDays, window, days });
 
     const advanceInputs: AdvanceInput[] = (advancesBy.get(id) ?? [])
       .map((a) => ({ a, remaining: round2(a.amount - a.recovered - (reservedAdvance.get(a._id) ?? 0)) }))

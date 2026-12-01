@@ -34,6 +34,8 @@ const itemSchema = z.object({
     }),
 });
 
+const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+
 const draftSchema = z.object({
   id: zs.optId(),
   client: zs.id("Client"),
@@ -45,6 +47,7 @@ const draftSchema = z.object({
   dueDate: zs.optDate(),
   discount: zs.optNum({ min: 0 }),
   placeOfSupply: zs.optText(100),
+  clientGstin: z.preprocess((v) => (typeof v === "string" && v.trim() ? v.trim().toUpperCase() : undefined), z.string().regex(GSTIN, "Enter a valid 15-character GSTIN").optional()),
   notes: zs.optText(2000),
   terms: zs.optText(4000),
   items: z.array(itemSchema).min(1, "Add at least one line item").max(100, "Too many line items"),
@@ -181,6 +184,7 @@ export async function saveInvoice(input: Record<string, unknown>): Promise<Actio
       total: totals.total,
       balance: totals.total,
       placeOfSupply: data.placeOfSupply ?? "",
+      clientGstin: data.clientGstin ?? "",
       notes: data.notes ?? "",
       terms: data.terms ?? "",
     };
@@ -201,7 +205,7 @@ export async function saveInvoice(input: Record<string, unknown>): Promise<Actio
         ref: label(updated),
         summary: `Updated draft ${label(updated)}`,
         // Amounts are intentionally left out of the audit trail (`audit.view` does not imply `invoices.view`).
-        changes: diff(before as Record<string, unknown>, updated as Record<string, unknown>, ["invoiceNo", "client", "issueDate", "dueDate", "subtotal", "discount", "taxTotal", "total"], ["subtotal", "discount", "taxTotal", "total"]),
+        changes: diff(before as Record<string, unknown>, updated as Record<string, unknown>, ["invoiceNo", "client", "clientGstin", "issueDate", "dueDate", "subtotal", "discount", "taxTotal", "total"], ["subtotal", "discount", "taxTotal", "total"]),
       });
       return { id: updated._id };
     }
@@ -257,7 +261,8 @@ async function updateIssuedInvoice(
         name: client.name,
         contactPerson: client.contactPerson ?? undefined,
         address: formatAddress(client.address ?? undefined),
-        gstin: client.gstin ?? undefined,
+        // The GSTIN typed on the invoice wins, even when cleared ("").
+        gstin: (fields.clientGstin ?? client.gstin) || undefined,
         email: client.email ?? undefined,
         phone: client.phone ?? undefined,
       },
@@ -376,7 +381,7 @@ export async function issueInvoice(id: string): Promise<ActionResult<{ invoiceNo
               name: billedTo.name,
               contactPerson: billedTo.contactPerson ?? undefined,
               address: formatAddress(billedTo.address ?? undefined),
-              gstin: billedTo.gstin ?? undefined,
+              gstin: (claimed.clientGstin ?? billedTo.gstin) || undefined,
               email: billedTo.email ?? undefined,
               phone: billedTo.phone ?? undefined,
             },

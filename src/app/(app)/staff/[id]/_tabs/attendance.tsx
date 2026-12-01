@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { desc, eq } from "drizzle-orm";
 import { can } from "@/lib/auth/session";
+import { codeViews } from "@/lib/domain/attendance-codes";
 import { db } from "@/lib/db";
 import { leaveBalances, leaveYearOf, leaveYearRange } from "@/lib/domain/leave-balance";
 import { LeaveRequest } from "@/lib/models";
@@ -8,13 +9,15 @@ import { fmtDate, formatDuration, timeAgo } from "@/lib/time";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { StatusChip } from "@/components/ui/chip";
 import { StatCard } from "@/components/ui/page";
-import { CalendarLegend, MonthCalendar } from "../../../attendance/_components/month-calendar";
+import { CalendarLegend, CodeTotals, MonthCalendar } from "../../../attendance/_components/month-calendar";
 import { MonthNav } from "../../../attendance/_components/month-nav";
 import { currentTime } from "../../../attendance/_lib/clock";
 import { loadMonthLog } from "../../../attendance/_lib/month";
 import { LeaveBalanceCard } from "../../../leave/_components/balance-card";
 import { daysLabel, leaveRangeLabel } from "../../../leave/_lib/format";
 import type { TabProps } from "./types";
+
+const dayNum = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
 /** Month attendance calendar, leave balances and recent leave requests of one person (HR, managers, mentors, self). */
 export async function AttendanceTab({ user, person, settings, today, month, thisMonth }: TabProps & { month: string; thisMonth: string }) {
@@ -42,6 +45,7 @@ export async function AttendanceTab({ user, person, settings, today, month, this
       .limit(8),
   ]);
   const { stats } = log;
+  const codes = codeViews(settings.attendanceCodes);
   const canManageLeave = can(user, "leave.manage");
 
   return (
@@ -56,9 +60,9 @@ export async function AttendanceTab({ user, person, settings, today, month, this
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-        <StatCard label="Present" value={<>{stats.present}<span className="ml-1 text-sm font-medium text-muted">/ {stats.workingDays}</span></>} />
-        <StatCard label="Absent" value={stats.absent} tone={stats.absent ? "alert" : "default"} />
-        <StatCard label="Leave taken" value={stats.leaveDays} />
+        <StatCard label="Present" value={<>{dayNum(log.codes.present)}<span className="ml-1 text-sm font-medium text-muted">/ {stats.workingDays}</span></>} />
+        <StatCard label="Loss of pay" value={dayNum(log.codes.lop)} tone={log.codes.lop ? "alert" : "default"} />
+        <StatCard label="Leave taken" value={dayNum(log.codes.leave)} />
         <StatCard label="Late arrivals" value={stats.lateCount} />
         <StatCard label="Half days" value={stats.halfDays} />
         <StatCard label="Average day" value={stats.workedDays ? formatDuration(stats.workMinutes / stats.workedDays) : "—"} sub={`${formatDuration(stats.workMinutes)} total`} />
@@ -68,7 +72,8 @@ export async function AttendanceTab({ user, person, settings, today, month, this
         <Card className="xl:col-span-2">
           <CardHeader title={fmtDate(`${month}-01`, "MMMM yyyy")} action={<CalendarLegend />} />
           <CardBody>
-            <MonthCalendar days={log.days} today={today} />
+            <MonthCalendar days={log.days} today={today} codes={codes} />
+            <CodeTotals codes={codes} tally={log.codes} />
           </CardBody>
         </Card>
 

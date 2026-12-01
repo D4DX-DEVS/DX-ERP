@@ -62,6 +62,8 @@ export const Project = sqliteTable(
     startDate: text(),
     targetDate: text(),
     completedDate: text(),
+    /** The day the project was actually delivered (entered by hand), compared with `targetDate` for on-time / late. */
+    deliveryDate: text(),
     budget: num().notNull().default(0),
     estimatedHours: num().notNull().default(0),
     priority: text().$type<Priority>().notNull().default("medium"),

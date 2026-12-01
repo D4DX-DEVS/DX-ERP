@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, eq, gte, isNull, lte, ne, or } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { dayCode, tallyCodes, type CodeTally, type DayCode } from "@/lib/domain/attendance-codes";
 import { workCalendar } from "@/lib/domain/calendar";
 import { Attendance, Department, Designation, Holiday, LeaveRequest, Movement, User } from "@/lib/models";
 import { getSettings } from "@/lib/settings";
@@ -9,6 +10,7 @@ import { eachDay, fmtDate, monthRange, todayKey } from "@/lib/time";
 import type { AttendanceAccess } from "./access";
 import { EXITED_STATUSES, STAFF_TYPES } from "./access";
 import { classifyDay, dayChipInfo, isAttended, provisionalWork, summarizeDays, type DayKey, type DaySummary } from "./day";
+import { leaveSpansByUser, leaveTypeInfo, marksIn } from "./codes";
 import { buildLeaveDayMap } from "./leave-days";
 
 /* ------------------------------------------------------------------ */
@@ -38,6 +40,8 @@ export interface RegisterRow {
   /** Open movement ("out"): only when viewing today. */
   outside?: { id: string; since: Date; label: string; overdue: boolean; fromEarlierDay: boolean };
   note?: string;
+  /** Muster-roll code of the day (admin's mark, else automatic). */
+  dayCode: { code: string | null; code2: string | null; marked: boolean; note?: string; byName?: string };
 }
 
 export interface Register {
@@ -131,6 +135,7 @@ export async function loadRegister(access: AttendanceAccess, opts: { date: strin
         user: LeaveRequest.user,
         halfDay: LeaveRequest.halfDay,
         leaveTypeName: LeaveRequest.leaveTypeName,
+        leaveType: LeaveRequest.leaveType,
         startDate: LeaveRequest.startDate,
         endDate: LeaveRequest.endDate,
       })
@@ -138,7 +143,8 @@ export async function loadRegister(access: AttendanceAccess, opts: { date: strin
       .where(and(inList(LeaveRequest.user, ids), eq(LeaveRequest.status, "approved"), lte(LeaveRequest.startDate, date), gte(LeaveRequest.endDate, date))),
   ]);
 
-  const cal = await workCalendar(settings, date, date);
+  const [cal, marks, types] = await Promise.all([workCalendar(settings, date, date), marksIn(ids, date, date), leaveTypeInfo()]);
+  const spans = leaveSpansByUser(leaves, types);
   const leaveMap = buildLeaveDayMap(leaves, settings, cal, date, date);
   const deptName = new Map(departments.map((d) => [d._id, d.name]));
   const desigName = new Map(designations.map((d) => [d._id, d.name]));
@@ -164,6 +170,17 @@ export async function loadRegister(access: AttendanceAccess, opts: { date: strin
       else if (isToday && cls.key === "in_progress") workMinutes = provisionalWork({ date, checkIn: att.checkIn, checkOut: null, breaks: att.breaks }, dayMoves, settings, now);
     }
 
+    const mark = marks.get(id)?.get(date);
+    const code = dayCode(settings.attendanceCodes, {
+      date,
+      today,
+      cal,
+      countWeekendsInLeave: settings.leave.countWeekendsInLeave,
+      trackingStartDate: settings.attendance.trackingStartDate,
+      att,
+      leaves: spans.get(id) ?? [],
+      mark,
+    });
     const note = leaveInfo ? `${leaveInfo.typeName}${leaveInfo.half ? " · half day" : leaveInfo.endDate > date ? ` · till ${fmtDate(leaveInfo.endDate, "d MMM")}` : ""}` : undefined;
     return {
       userId: id,
@@ -195,6 +212,7 @@ export async function loadRegister(access: AttendanceAccess, opts: { date: strin
             }
           : undefined,
       note,
+      dayCode: { code: code.code, code2: code.code2, marked: code.marked, note: code.marked ? mark?.note : undefined, byName: code.marked ? mark?.byName : undefined },
     };
   });
 
@@ -217,11 +235,27 @@ export interface SummaryRow {
   employeeId: string;
   personType: string;
   department?: string;
+  designation?: string;
   summary: DaySummary;
+  /** Every day of the month with its muster-roll code (`code: null` before joining, or nothing to show yet). */
+  days: (DayCode & { date: string; employed: boolean; note?: string; byName?: string })[];
+  /** Codes of the days up to today (what payroll counts). */
+  codes: CodeTally;
 }
 
-export async function loadSummary(access: AttendanceAccess, opts: { month: string; q?: string; dept?: string }): Promise<{ rows: SummaryRow[]; departments: { id: string; name: string }[] }> {
+export interface MonthDay {
+  date: string;
+  working: boolean;
+  holiday?: string;
+}
+
+export async function loadSummary(
+  access: AttendanceAccess,
+  /** `selfId`: also include this person (their own row) when the viewer only sees their reports. */
+  opts: { month: string; q?: string; dept?: string; selfId?: string },
+): Promise<{ rows: SummaryRow[]; departments: { id: string; name: string }[]; monthDays: MonthDay[] }> {
   const settings = await getSettings();
+  const cfg = settings.attendanceCodes;
   const now = new Date();
   const today = todayKey();
   const { from, to } = monthRange(opts.month);
@@ -235,12 +269,13 @@ export async function loadSummary(access: AttendanceAccess, opts: { month: strin
         employeeId: User.employeeId,
         personType: User.personType,
         department: User.department,
+        designation: User.designation,
         joiningDate: User.joiningDate,
       })
       .from(User)
       .where(
         and(
-          access.viewAll ? undefined : inList(User._id, access.reportIds),
+          access.viewAll ? undefined : inList(User._id, opts.selfId ? [...access.reportIds, opts.selfId] : access.reportIds),
           inList(User.personType, STAFF_TYPES),
           notInList(User.status, EXITED_STATUSES),
           or(isNull(User.joiningDate), lte(User.joiningDate, to)),
@@ -252,9 +287,8 @@ export async function loadSummary(access: AttendanceAccess, opts: { month: strin
     db().select({ _id: Department._id, name: Department.name }).from(Department).orderBy(asc(Department.name)),
   ]);
   const ids = users.map((u) => u._id);
-  if (from > last) return { rows: users.map((u) => ({ userId: u._id, name: u.name, employeeId: u.employeeId, personType: u.personType, summary: summarizeDays([]) })), departments: departments.map((d) => ({ id: d._id, name: d.name })) };
 
-  const [records, leaves, cal] = await Promise.all([
+  const [records, leaves, cal, marks, types, designations] = await Promise.all([
     db()
       .select({
         user: Attendance.user,
@@ -267,7 +301,7 @@ export async function loadSummary(access: AttendanceAccess, opts: { month: strin
         workMinutes: Attendance.workMinutes,
       })
       .from(Attendance)
-      .where(and(inList(Attendance.user, ids), gte(Attendance.date, from), lte(Attendance.date, last))),
+      .where(and(inList(Attendance.user, ids), gte(Attendance.date, from), lte(Attendance.date, to))),
     db()
       .select({
         _id: LeaveRequest._id,
@@ -276,12 +310,18 @@ export async function loadSummary(access: AttendanceAccess, opts: { month: strin
         endDate: LeaveRequest.endDate,
         halfDay: LeaveRequest.halfDay,
         leaveTypeName: LeaveRequest.leaveTypeName,
+        leaveType: LeaveRequest.leaveType,
       })
       .from(LeaveRequest)
-      .where(and(inList(LeaveRequest.user, ids), eq(LeaveRequest.status, "approved"), lte(LeaveRequest.startDate, last), gte(LeaveRequest.endDate, from))),
-    workCalendar(settings, from, last),
+      .where(and(inList(LeaveRequest.user, ids), eq(LeaveRequest.status, "approved"), lte(LeaveRequest.startDate, to), gte(LeaveRequest.endDate, from))),
+    workCalendar(settings, from, to),
+    marksIn(ids, from, to),
+    leaveTypeInfo(),
+    db().select({ _id: Designation._id, name: Designation.name }).from(Designation),
   ]);
+  const desigName = new Map(designations.map((d) => [d._id, d.name]));
   const leaveMap = buildLeaveDayMap(leaves, settings, cal, from, last);
+  const spans = leaveSpansByUser(leaves, types);
   const recByUser = new Map<string, Map<string, (typeof records)[number]>>();
   for (const r of records) {
     const k = r.user;
@@ -295,24 +335,47 @@ export async function loadSummary(access: AttendanceAccess, opts: { month: strin
     const id = u._id;
     const recs = recByUser.get(id);
     const lv = leaveMap.get(id);
-    const days = eachDay(from, last)
-      .filter((d) => !u.joiningDate || d >= u.joiningDate)
-      .map((date) => {
-        const att = recs?.get(date);
-        const l = lv?.get(date);
-        const cls = classifyDay({ date, today, now, att, leave: l ? (l.half ? "half" : "full") : null, holiday: cal.isHoliday(date), settings });
-        return { key: cls.key, att };
+    const userMarks = marks.get(id);
+    const employed = (d: string) => !u.joiningDate || d >= u.joiningDate;
+    const elapsed = from <= last ? eachDay(from, last).filter(employed) : [];
+    const summaryDays = elapsed.map((date) => {
+      const att = recs?.get(date);
+      const l = lv?.get(date);
+      const cls = classifyDay({ date, today, now, att, leave: l ? (l.half ? "half" : "full") : null, holiday: cal.isHoliday(date), settings });
+      return { key: cls.key, att };
+    });
+    const days = eachDay(from, to).map((date) => {
+      if (!employed(date)) return { date, employed: false, code: null, code2: null, marked: false, working: cal.isWorkingDay(date) };
+      const mark = userMarks?.get(date);
+      const code = dayCode(cfg, {
+        date,
+        today,
+        cal,
+        countWeekendsInLeave: settings.leave.countWeekendsInLeave,
+        trackingStartDate: settings.attendance.trackingStartDate,
+        att: recs?.get(date),
+        leaves: spans.get(id) ?? [],
+        mark,
       });
+      return { date, employed: true, ...code, note: code.marked ? mark?.note : undefined, byName: code.marked ? mark?.byName : undefined };
+    });
     return {
       userId: id,
       name: u.name,
       employeeId: u.employeeId,
       personType: u.personType,
       department: u.department ? deptName.get(u.department) : undefined,
-      summary: summarizeDays(days),
+      designation: u.designation ? desigName.get(u.designation) : undefined,
+      summary: summarizeDays(summaryDays),
+      days,
+      codes: tallyCodes(cfg, days.filter((d) => d.date <= last)),
     };
   });
-  return { rows, departments: departments.map((d) => ({ id: d._id, name: d.name })) };
+  return {
+    rows,
+    departments: departments.map((d) => ({ id: d._id, name: d.name })),
+    monthDays: eachDay(from, to).map((date) => ({ date, working: cal.isWorkingDay(date), holiday: cal.holidays.get(date) })),
+  };
 }
 
 /* ------------------------------------------------------------------ */

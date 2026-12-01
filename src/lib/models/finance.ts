@@ -40,6 +40,8 @@ export const Invoice = sqliteTable(
     notes: text(),
     terms: text(),
     placeOfSupply: text(),
+    /** Client GSTIN printed on this invoice (optional, prefilled from the client). "" = none; null = saved before the field existed, so the client's GSTIN prints. */
+    clientGstin: text(),
     billingSnapshot: json<BillingSnapshot>(),
     issuedAt: date(),
     cancelledAt: date(),
@@ -150,3 +152,30 @@ export const Expense = sqliteTable(
   ],
 );
 export type IExpense = typeof Expense.$inferSelect;
+
+export type BillCurrency = "INR" | "USD";
+
+/** Company running costs entered by admins (AI tools, hosting, subscriptions …), totalled and reported month by month. */
+export const Bill = sqliteTable(
+  "bills",
+  {
+    _id: pk(),
+    /** Day the cost was paid ("yyyy-MM-dd"); the bill belongs to that day's month. */
+    date: text().notNull(),
+    name: text().notNull(),
+    category: text().notNull().default("Other"),
+    /** Currency the bill was paid in; `amount` is in this currency. */
+    currency: text().$type<BillCurrency>().notNull().default("INR"),
+    amount: num().notNull(),
+    /** INR per 1 USD used for a USD bill (null for INR bills). */
+    rate: num(),
+    /** The bill in rupees (`amount` for INR bills, `amount × rate` for USD bills); month totals add these up. */
+    amountInr: num().notNull().default(0),
+    notes: text(),
+    createdBy: ref(),
+    updatedBy: ref(),
+    ...timestamps(),
+  },
+  (t) => [index("bills_date").on(t.date)],
+);
+export type IBill = typeof Bill.$inferSelect;

@@ -29,6 +29,7 @@ export default async function NewInvoicePage({ searchParams }: { searchParams: P
             items: Invoice.items,
             discount: Invoice.discount,
             placeOfSupply: Invoice.placeOfSupply,
+            clientGstin: Invoice.clientGstin,
             notes: Invoice.notes,
             terms: Invoice.terms,
           })
@@ -56,6 +57,7 @@ export default async function NewInvoicePage({ searchParams }: { searchParams: P
       dueDate: addDays(today, clone.paymentTermDays),
       discount: clone.discount ? String(clone.discount) : "",
       placeOfSupply: clone.placeOfSupply ?? "",
+      clientGstin: clone.clientGstin ?? options.clients.find((c) => c.id === clone.client)?.gstin ?? "",
       notes: clone.notes ?? "",
       terms: clone.terms ?? "",
       items: clone.items.map((i) => ({ description: i.description, quantity: String(i.quantity), rate: String(i.rate), taxes: taxPartsOf(i) })),
@@ -79,6 +81,7 @@ export default async function NewInvoicePage({ searchParams }: { searchParams: P
       dueDate: "",
       discount: "",
       placeOfSupply: options.clients.find((c) => c.id === clientId)?.state ?? "",
+      clientGstin: options.clients.find((c) => c.id === clientId)?.gstin ?? "",
       notes: options.defaults.notes,
       terms: options.defaults.terms,
       items: milestone

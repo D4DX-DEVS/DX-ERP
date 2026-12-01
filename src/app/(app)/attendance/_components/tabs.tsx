@@ -2,13 +2,14 @@ import { ShortOnPhone } from "@/components/ui/page";
 import { Segmented } from "@/components/ui/tabs";
 import type { AttendanceAccess } from "../_lib/access";
 
-export type AttendanceTab = "me" | "team" | "corrections" | "summary";
+export type AttendanceTab = "me" | "team" | "muster" | "corrections" | "summary";
 
 /** Section switcher for the attendance module; entries the viewer cannot open are hidden. */
 export function AttendanceTabs({ active, access, pendingCorrections }: { active: AttendanceTab; access: AttendanceAccess; pendingCorrections?: number }) {
   const items: { href: string; label: React.ReactNode; active: boolean }[] = [];
   if (access.staff) items.push({ href: "/attendance", label: <ShortOnPhone short="Mine">My attendance</ShortOnPhone>, active: active === "me" });
   if (access.canViewTeam) items.push({ href: "/attendance/team", label: <ShortOnPhone short="Team">Team register</ShortOnPhone>, active: active === "team" });
+  if (access.canViewTeam || access.staff) items.push({ href: "/attendance/muster", label: <ShortOnPhone short="Muster">Muster roll</ShortOnPhone>, active: active === "muster" });
   if (access.canDecide) {
     items.push({
       href: "/attendance/corrections",

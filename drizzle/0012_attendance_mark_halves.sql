@@ -1,0 +1,1 @@
+ALTER TABLE `attendance_marks` ADD `code2` text;
