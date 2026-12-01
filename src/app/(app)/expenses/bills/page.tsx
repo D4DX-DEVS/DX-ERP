@@ -1,5 +1,5 @@
 import { asc, and, gte, lte } from "drizzle-orm";
-import { FileDown } from "lucide-react";
+import { FileDown, Paperclip } from "lucide-react";
 import { requirePagePermission } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { Bill, type BillCurrency } from "@/lib/models";
@@ -20,7 +20,7 @@ import { billValue, sumBills } from "./money";
 
 export const metadata = { title: "Bills" };
 
-const columns = { _id: Bill._id, date: Bill.date, name: Bill.name, category: Bill.category, currency: Bill.currency, amount: Bill.amount, rate: Bill.rate, amountInr: Bill.amountInr, notes: Bill.notes };
+const columns = { _id: Bill._id, date: Bill.date, name: Bill.name, category: Bill.category, currency: Bill.currency, amount: Bill.amount, rate: Bill.rate, amountInr: Bill.amountInr, notes: Bill.notes, attachments: Bill.attachments };
 
 /** Company bills (AI tools, hosting, subscriptions …) for one month, in rupees or dollars: list, totals, by category and a PDF report. */
 export default async function BillsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -51,6 +51,7 @@ export default async function BillsPage({ searchParams }: { searchParams: Promis
   const change = Math.round((total - prevTotal) * 100) / 100;
   const byCategory = [...rows.reduce((m, r) => m.set(r.category, (m.get(r.category) ?? 0) + billValue(r, view, rate)), new Map<string, number>())].sort((a, b) => b[1] - a[1]);
   const usdBills = rows.filter((r) => r.currency === "USD").length;
+  const withInvoice = rows.filter((r) => r.attachments.length > 0).length;
   // New bills start on today when viewing this month, else on the 1st of the month being viewed.
   const defaultDate = today.startsWith(month) ? today : range.from;
   const href = (currency: BillCurrency) => `/expenses/bills?${new URLSearchParams({ month, ...(currency === "USD" ? { currency } : {}) }).toString()}`;
@@ -89,7 +90,7 @@ export default async function BillsPage({ searchParams }: { searchParams: Promis
       {wantsUsd && !fx && <Alert tone="warning">Totals are shown in rupees because no USD rate is available right now.</Alert>}
 
       <div className="grid grid-cols-3 gap-2 sm:gap-3">
-        <StatCard compact label={`Total · ${fmtDate(range.from, "MMMM")}`} value={money(total)} sub={`${plural(rows.length, "bill")}${usdBills ? ` · ${usdBills} in USD` : ""}`} />
+        <StatCard compact label={`Total · ${fmtDate(range.from, "MMMM")}`} value={money(total)} sub={`${plural(rows.length, "bill")}${usdBills ? ` · ${usdBills} in USD` : ""}${rows.length ? ` · ${withInvoice} with invoice` : ""}`} />
         <StatCard compact label={fmtDate(prevRange.from, "MMMM")} value={money(prevTotal)} sub="Previous month" />
         <StatCard
           compact
@@ -129,6 +130,18 @@ export default async function BillsPage({ searchParams }: { searchParams: Promis
                     <Td>
                       <div className="font-semibold text-ink">{r.name}</div>
                       {r.notes && <div className="text-xs text-muted">{r.notes}</div>}
+                      {r.attachments.length > 0 ? (
+                        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                          {r.attachments.map((f) => (
+                            <a key={f.file} href={`/api/files/${f.file}`} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-full items-center gap-1 text-xs font-medium text-brand-600 hover:underline">
+                              <Paperclip className="size-3.5 shrink-0" aria-hidden />
+                              <span className="break-all">{f.name}</span>
+                            </a>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="mt-1 text-xs text-subtle">No invoice attached</div>
+                      )}
                       <div className="text-xs text-muted sm:hidden">
                         {fmtDate(r.date, "dd MMM")} · {r.category}
                       </div>
@@ -143,7 +156,17 @@ export default async function BillsPage({ searchParams }: { searchParams: Promis
                     </Td>
                     <Td align="right">
                       <BillActions
-                        initial={{ id: r._id, date: r.date, name: r.name, category: r.category, currency: r.currency, amount: String(r.amount), rate: r.rate ? String(r.rate) : "", notes: r.notes ?? "" }}
+                        initial={{
+                          id: r._id,
+                          date: r.date,
+                          name: r.name,
+                          category: r.category,
+                          currency: r.currency,
+                          amount: String(r.amount),
+                          rate: r.rate ? String(r.rate) : "",
+                          notes: r.notes ?? "",
+                          attachments: r.attachments.map((f) => ({ id: f.file, name: f.name, size: f.size ?? 0, mime: f.mime ?? "application/octet-stream" })),
+                        }}
                         monthLabel={monthLabel}
                         defaultRate={rate}
                       />

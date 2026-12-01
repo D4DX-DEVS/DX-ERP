@@ -26,7 +26,7 @@ export async function GET(request: Request) {
   const [settings, rows, previous, fx] = await Promise.all([
     getSettings(),
     db()
-      .select({ date: Bill.date, name: Bill.name, category: Bill.category, currency: Bill.currency, amount: Bill.amount, rate: Bill.rate, amountInr: Bill.amountInr, notes: Bill.notes })
+      .select({ date: Bill.date, name: Bill.name, category: Bill.category, currency: Bill.currency, amount: Bill.amount, rate: Bill.rate, amountInr: Bill.amountInr, notes: Bill.notes, attachments: Bill.attachments })
       .from(Bill)
       .where(and(gte(Bill.date, range.from), lte(Bill.date, range.to)))
       .orderBy(asc(Bill.date), asc(Bill.createdAt))

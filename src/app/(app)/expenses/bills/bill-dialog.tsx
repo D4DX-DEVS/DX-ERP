@@ -6,6 +6,7 @@ import { ActionButton } from "@/components/ui/actions";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ActionForm, Field, FormActions, FormGrid, SubmitButton } from "@/components/ui/form";
+import { FileUpload, type UploadedFile } from "@/components/ui/file-upload";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { inr } from "@/lib/format";
 import { BILL_CATEGORIES } from "../constants";
@@ -21,6 +22,8 @@ export interface BillInitial {
   /** Rupees per dollar (USD bills). */
   rate: string;
   notes: string;
+  /** The vendor's invoice / receipt files already attached. */
+  attachments: UploadedFile[];
 }
 
 function BillForm({ initial, monthLabel, defaultRate, onDone }: { initial: BillInitial; monthLabel: string; defaultRate: number | null; onDone: () => void }) {
@@ -113,6 +116,9 @@ function BillForm({ initial, monthLabel, defaultRate, onDone }: { initial: BillI
         <Field label="Notes" name="notes" className="sm:col-span-2">
           <Textarea id="notes" name="notes" rows={2} defaultValue={initial.notes} maxLength={1000} placeholder="Optional: plan, invoice number, paid via …" />
         </Field>
+        <Field label="Invoice" name="attachments" className="sm:col-span-2">
+          <FileUpload name="attachments" context={{ entityType: "bill", entityId: initial.id }} initial={initial.attachments} label="Attach invoice" />
+        </Field>
       </FormGrid>
       <FormActions>
         <Button variant="secondary" onClick={onDone}>
@@ -129,7 +135,7 @@ export function AddBill({ defaultDate, monthLabel, defaultRate }: { defaultDate:
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen} title="Add bill" description="A company cost such as an AI tool, hosting or a subscription, in rupees or dollars." trigger={<Button icon={<Plus className="size-4" aria-hidden />}>Add bill</Button>}>
-      <BillForm initial={{ date: defaultDate, name: "", category: "Other", currency: "INR", amount: "", rate: "", notes: "" }} monthLabel={monthLabel} defaultRate={defaultRate} onDone={() => setOpen(false)} />
+      <BillForm initial={{ date: defaultDate, name: "", category: "Other", currency: "INR", amount: "", rate: "", notes: "", attachments: [] }} monthLabel={monthLabel} defaultRate={defaultRate} onDone={() => setOpen(false)} />
     </Dialog>
   );
 }

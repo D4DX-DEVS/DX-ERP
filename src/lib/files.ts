@@ -193,6 +193,9 @@ export async function canAccessFile(user: CurrentUser, file: IStoredFile): Promi
       const internLike = user.personType === "intern" || user.personType === "trainee";
       return Boolean(project && (project.manager === user.id || (!internLike && project.team.some((m) => m.user === user.id))));
     }
+    case "bill":
+      // Company bills' invoices: only the people who manage bills.
+      return can(user, "bills.manage");
     case "expense": {
       if (can(user, "expenses.view_all") || can(user, "expenses.approve")) return true;
       const expense = id ? await one(db().select({ user: Expense.user }).from(Expense).where(eq(Expense._id, id)).limit(1)) : undefined;

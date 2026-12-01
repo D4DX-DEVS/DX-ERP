@@ -22,6 +22,7 @@ export interface BillRow {
   rate: number | null;
   amountInr: number;
   notes: string | null;
+  attachments: unknown[];
 }
 
 function dollarsInWords(amount: number): string {
@@ -106,6 +107,7 @@ export function billsReportPdf({
         { label: "Change", value: `${change >= 0 ? "+" : "-"}${money(Math.abs(change))}${prevTotal > 0 ? ` (${change >= 0 ? "+" : "-"}${Math.abs(Math.round((change / prevTotal) * 100))}%)` : ""}` },
         { label: "Largest category", value: byCategory[0] ? `${byCategory[0][0]} (${money(byCategory[0][1].amount)})` : undefined },
         { label: "Paid in dollars", value: usdCount ? `${usdCount} of ${rows.length} bills` : undefined },
+        { label: "Invoices attached", value: rows.length ? `${rows.filter((r) => r.attachments.length > 0).length} of ${rows.length} bills` : undefined },
       ],
     },
   );

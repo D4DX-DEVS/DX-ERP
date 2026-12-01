@@ -14,6 +14,7 @@ const ENTITY_TYPES = new Set([
   "project",
   "issue",
   "expense",
+  "bill",
   "leave",
   "contract",
   "proposal",
@@ -105,7 +106,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "Not allowed" }, { status: 403 });
   }
   // Admin-only attachment types (other types are self-service; the attach actions re-check access).
-  if ((entityType === "learning" && !can(user, "interns.manage")) || (entityType === "announcement" && !can(user, "announcements.manage"))) {
+  if (
+    (entityType === "learning" && !can(user, "interns.manage")) ||
+    (entityType === "announcement" && !can(user, "announcements.manage")) ||
+    (entityType === "bill" && !can(user, "bills.manage"))
+  ) {
     return NextResponse.json({ ok: false, error: "Not allowed" }, { status: 403 });
   }
 

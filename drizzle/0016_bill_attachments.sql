@@ -1,0 +1,1 @@
+ALTER TABLE `bills` ADD `attachments` text DEFAULT '[]' NOT NULL;

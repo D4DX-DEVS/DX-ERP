@@ -172,6 +172,10 @@ export const Bill = sqliteTable(
     /** The bill in rupees (`amount` for INR bills, `amount × rate` for USD bills); month totals add these up. */
     amountInr: num().notNull().default(0),
     notes: text(),
+    /** The vendor's invoice / receipt for this bill (PDF or photo). */
+    attachments: json<FileRef[]>()
+      .notNull()
+      .$defaultFn(() => []),
     createdBy: ref(),
     updatedBy: ref(),
     ...timestamps(),

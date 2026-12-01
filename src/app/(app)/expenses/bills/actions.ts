@@ -6,7 +6,8 @@ import { runAction, actionPermission, ActionError, parse, type ActionResult } fr
 import { zs, isObjectId } from "@/lib/validation";
 import { audit, diff } from "@/lib/audit";
 import { db } from "@/lib/db";
-import { Bill } from "@/lib/models";
+import { Bill, type FileRef } from "@/lib/models";
+import { resolveFileRefs } from "@/lib/files";
 import { round2, inr } from "@/lib/format";
 import { usdInrRate } from "@/lib/fx";
 import { insertChunked } from "@/lib/sql";
@@ -21,6 +22,7 @@ const billSchema = z.object({
   amount: zs.num("Amount", { min: 0.01, max: 1_00_00_00_000 }),
   rate: zs.optNum({ min: 0.01, max: 10_000 }),
   notes: zs.optText(1000),
+  attachments: zs.ids(),
 });
 
 const label = (b: { currency: string; amount: number }) => (b.currency === "USD" ? `$${b.amount.toFixed(2)}` : inr(b.amount, true));
@@ -36,6 +38,13 @@ export async function saveBill(id: string | undefined, input: Record<string, unk
       if (!rate) throw new ActionError("The exchange rate could not be fetched. Enter it by hand.", { rate: "Enter the rupees per dollar" });
     }
     const amount = round2(data.amount);
+    if (id && !isObjectId(id)) throw new ActionError("Bill not found.");
+    const [before] = id ? await db().select().from(Bill).where(eq(Bill._id, id)).limit(1) : [];
+    if (id && !before) throw new ActionError("Bill not found.");
+    // Keep the invoices already attached; resolve the newly uploaded ones.
+    const kept = new Map((before?.attachments ?? []).map((f) => [f.file, f]));
+    const fresh = await resolveFileRefs(user, data.attachments.filter((f) => !kept.has(f)));
+    const attachments: FileRef[] = [...data.attachments.flatMap((f) => (kept.has(f) ? [kept.get(f)!] : [])), ...fresh];
     const fields = {
       date: data.date,
       name: data.name,
@@ -45,13 +54,11 @@ export async function saveBill(id: string | undefined, input: Record<string, unk
       rate,
       amountInr: rate ? round2(amount * rate) : amount,
       notes: data.notes ?? null,
+      attachments,
       updatedBy: user._id,
     };
 
-    if (id) {
-      if (!isObjectId(id)) throw new ActionError("Bill not found.");
-      const [before] = await db().select().from(Bill).where(eq(Bill._id, id)).limit(1);
-      if (!before) throw new ActionError("Bill not found.");
+    if (id && before) {
       const [updated] = await db().update(Bill).set(fields).where(eq(Bill._id, id)).returning();
       await audit(user, {
         action: "update",
@@ -59,7 +66,10 @@ export async function saveBill(id: string | undefined, input: Record<string, unk
         entityId: id,
         ref: updated.name,
         summary: `Updated bill "${updated.name}" (${fmtDate(updated.date)})`,
-        changes: diff(before as Record<string, unknown>, updated as Record<string, unknown>, ["date", "name", "category", "currency", "amount", "rate", "amountInr", "notes"]),
+        changes: [
+          ...diff(before as Record<string, unknown>, updated as Record<string, unknown>, ["date", "name", "category", "currency", "amount", "rate", "amountInr", "notes"]),
+          ...(before.attachments.length !== updated.attachments.length ? [{ field: "invoices attached", from: before.attachments.length, to: updated.attachments.length }] : []),
+        ],
       });
       return { id };
     }
@@ -108,6 +118,7 @@ export async function copyPreviousMonthBills(month: string): Promise<ActionResul
       const prev = monthRange(prevMonth);
       const [source, existing] = await Promise.all([
         db()
+          // Invoices are not copied: each month has its own.
           .select({ date: Bill.date, name: Bill.name, category: Bill.category, currency: Bill.currency, amount: Bill.amount, rate: Bill.rate, amountInr: Bill.amountInr, notes: Bill.notes })
           .from(Bill)
           .where(and(gte(Bill.date, prev.from), lte(Bill.date, prev.to)))
