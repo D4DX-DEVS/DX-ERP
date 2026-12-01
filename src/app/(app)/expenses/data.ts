@@ -3,7 +3,8 @@ import { and, eq, gte, lte, ne, type SQL } from "drizzle-orm";
 import { can, isStaff, type CurrentUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { Expense } from "@/lib/models";
-import { dateParam, idParam, param, type SearchParams } from "@/lib/query";
+import { dateParam, idParam, monthParam, param, type SearchParams } from "@/lib/query";
+import { monthKey, monthRange } from "@/lib/time";
 import { searchAny } from "@/lib/sql";
 
 export type ExpenseView = "mine" | "all" | "approve" | "pay";
@@ -53,6 +54,16 @@ export function resolveView(user: CurrentUser, requested: string): ExpenseView |
 }
 
 /**
+ * The month the All / My expenses lists show: `?month=yyyy-MM` (this month by default), or null for `?month=all` (all
+ * time). The Approvals and To pay queues are never limited to a month.
+ */
+export function expenseMonth(view: ExpenseView, sp: SearchParams): string | null {
+  if (view !== "mine" && view !== "all") return null;
+  if (param(sp, "month") === "all") return null;
+  return monthParam(sp, "month") ?? monthKey();
+}
+
+/**
  * SQL conditions for an expense list. `filter` is what the list shows; `withoutStatus` ignores the status chip so the
  * chips can show counts for every status. Scoping to the viewer's own records / the queue is done here, on the server.
  */
@@ -72,8 +83,12 @@ export function expenseFilters(user: CurrentUser, view: ExpenseView, sp: SearchP
   const person = idParam(sp, "person");
   const from = dateParam(sp, "from");
   const to = dateParam(sp, "to");
+  const month = expenseMonth(view, sp);
+  const range = month ? monthRange(month) : null;
   const withoutStatus = and(
     base,
+    range ? gte(Expense.date, range.from) : undefined,
+    range ? lte(Expense.date, range.to) : undefined,
     category ? eq(Expense.category, category) : undefined,
     project ? eq(Expense.project, project) : undefined,
     department ? eq(Expense.department, department) : undefined,

@@ -155,6 +155,15 @@ export type IExpense = typeof Expense.$inferSelect;
 
 export type BillCurrency = "INR" | "USD";
 
+/**
+ * One project's part of a bill: `fixed` is a set amount in the bill's currency; null means an equal share of what the
+ * fixed parts leave (e.g. $100 over 10 projects, one fixed at $20: the other nine get $80 ÷ 9 each).
+ */
+export interface BillAllocation {
+  project: Id;
+  fixed: number | null;
+}
+
 /** Company running costs entered by admins (AI tools, hosting, subscriptions …), totalled and reported month by month. */
 export const Bill = sqliteTable(
   "bills",
@@ -174,6 +183,10 @@ export const Bill = sqliteTable(
     notes: text(),
     /** The vendor's invoice / receipt for this bill (PDF or photo). */
     attachments: json<FileRef[]>()
+      .notNull()
+      .$defaultFn(() => []),
+    /** Projects the bill is split across (empty = a company-wide cost). */
+    allocations: json<BillAllocation[]>()
       .notNull()
       .$defaultFn(() => []),
     createdBy: ref(),

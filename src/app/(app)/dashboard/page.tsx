@@ -166,10 +166,10 @@ function OrgView({ user, canApprove }: { user: CurrentUser; canApprove: boolean 
       {sees.finance && (
         <div className="grid gap-4 lg:grid-cols-3">
           <Widget title="Finance chart" className="lg:col-span-2" tall>
-            <FinanceChartCard />
+            <FinanceChartCard showBills={can(user, "bills.manage")} />
           </Widget>
           <Widget title="Month at a glance" tall>
-            <MonthGlanceCard />
+            <MonthGlanceCard showBills={can(user, "bills.manage")} />
           </Widget>
         </div>
       )}

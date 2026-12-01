@@ -6,11 +6,12 @@ import { runAction, actionPermission, ActionError, parse, type ActionResult } fr
 import { zs, isObjectId } from "@/lib/validation";
 import { audit, diff } from "@/lib/audit";
 import { db } from "@/lib/db";
-import { Bill, type FileRef } from "@/lib/models";
+import { Bill, Project, type BillAllocation, type FileRef } from "@/lib/models";
 import { resolveFileRefs } from "@/lib/files";
 import { round2, inr } from "@/lib/format";
 import { usdInrRate } from "@/lib/fx";
-import { insertChunked } from "@/lib/sql";
+import { inList, insertChunked } from "@/lib/sql";
+import { splitBill } from "./money";
 import { addMonths, fmtDate, monthRange } from "@/lib/time";
 import { BILL_CATEGORIES } from "../constants";
 
@@ -23,6 +24,10 @@ const billSchema = z.object({
   rate: zs.optNum({ min: 0.01, max: 10_000 }),
   notes: zs.optText(1000),
   attachments: zs.ids(),
+  allocations: z
+    .array(z.object({ project: zs.id("Project"), fixed: zs.optNum({ min: 0, max: 1_00_00_00_000 }) }))
+    .max(500, "Too many projects")
+    .default([]),
 });
 
 const label = (b: { currency: string; amount: number }) => (b.currency === "USD" ? `$${b.amount.toFixed(2)}` : inr(b.amount, true));
@@ -45,6 +50,17 @@ export async function saveBill(id: string | undefined, input: Record<string, unk
     const kept = new Map((before?.attachments ?? []).map((f) => [f.file, f]));
     const fresh = await resolveFileRefs(user, data.attachments.filter((f) => !kept.has(f)));
     const attachments: FileRef[] = [...data.attachments.flatMap((f) => (kept.has(f) ? [kept.get(f)!] : [])), ...fresh];
+    // Project split: each project once, existing projects only, fixed parts within the bill.
+    const projectIds = data.allocations.map((a) => a.project);
+    if (new Set(projectIds).size !== projectIds.length) throw new ActionError("A project is listed twice in the split.", { allocations: "Each project can be listed once" });
+    if (projectIds.length) {
+      const found = await db().select({ _id: Project._id }).from(Project).where(inList(Project._id, projectIds));
+      if (found.length !== projectIds.length) throw new ActionError("A project in the split no longer exists.", { allocations: "Remove the missing project" });
+    }
+    const allocations: BillAllocation[] = data.allocations.map((a) => ({ project: a.project, fixed: a.fixed === undefined ? null : round2(a.fixed) }));
+    const { over } = splitBill(amount, allocations);
+    if (over > 0) throw new ActionError(`The fixed amounts are ${over.toFixed(2)} more than the bill.`, { allocations: "Fixed amounts add up to more than the bill" });
+
     const fields = {
       date: data.date,
       name: data.name,
@@ -55,6 +71,7 @@ export async function saveBill(id: string | undefined, input: Record<string, unk
       amountInr: rate ? round2(amount * rate) : amount,
       notes: data.notes ?? null,
       attachments,
+      allocations,
       updatedBy: user._id,
     };
 
@@ -69,6 +86,7 @@ export async function saveBill(id: string | undefined, input: Record<string, unk
         changes: [
           ...diff(before as Record<string, unknown>, updated as Record<string, unknown>, ["date", "name", "category", "currency", "amount", "rate", "amountInr", "notes"]),
           ...(before.attachments.length !== updated.attachments.length ? [{ field: "invoices attached", from: before.attachments.length, to: updated.attachments.length }] : []),
+          ...(JSON.stringify(before.allocations) !== JSON.stringify(updated.allocations) ? [{ field: "project split", from: `${before.allocations.length} projects`, to: `${updated.allocations.length} projects` }] : []),
         ],
       });
       return { id };
@@ -119,7 +137,7 @@ export async function copyPreviousMonthBills(month: string): Promise<ActionResul
       const [source, existing] = await Promise.all([
         db()
           // Invoices are not copied: each month has its own.
-          .select({ date: Bill.date, name: Bill.name, category: Bill.category, currency: Bill.currency, amount: Bill.amount, rate: Bill.rate, amountInr: Bill.amountInr, notes: Bill.notes })
+          .select({ date: Bill.date, name: Bill.name, category: Bill.category, currency: Bill.currency, amount: Bill.amount, rate: Bill.rate, amountInr: Bill.amountInr, notes: Bill.notes, allocations: Bill.allocations })
           .from(Bill)
           .where(and(gte(Bill.date, prev.from), lte(Bill.date, prev.to)))
           .limit(1000),
@@ -148,6 +166,8 @@ export async function copyPreviousMonthBills(month: string): Promise<ActionResul
           rate: usdRate,
           amountInr: usdRate ? round2(b.amount * usdRate) : b.amountInr,
           notes: b.notes,
+          // The same project split carries over; equal shares follow the copied amount.
+          allocations: b.allocations,
           createdBy: user._id,
           updatedBy: user._id,
         };

@@ -2,7 +2,8 @@ import { and, asc, gte, lte } from "drizzle-orm";
 import { audit } from "@/lib/audit";
 import { can, getCurrentUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
-import { Bill } from "@/lib/models";
+import { Bill, Project } from "@/lib/models";
+import { inList } from "@/lib/sql";
 import { usdInrRate } from "@/lib/fx";
 import { pdfResponse } from "@/lib/pdf/base";
 import { monthParam, param, type SearchParams } from "@/lib/query";
@@ -26,7 +27,7 @@ export async function GET(request: Request) {
   const [settings, rows, previous, fx] = await Promise.all([
     getSettings(),
     db()
-      .select({ date: Bill.date, name: Bill.name, category: Bill.category, currency: Bill.currency, amount: Bill.amount, rate: Bill.rate, amountInr: Bill.amountInr, notes: Bill.notes, attachments: Bill.attachments })
+      .select({ date: Bill.date, name: Bill.name, category: Bill.category, currency: Bill.currency, amount: Bill.amount, rate: Bill.rate, amountInr: Bill.amountInr, notes: Bill.notes, attachments: Bill.attachments, allocations: Bill.allocations })
       .from(Bill)
       .where(and(gte(Bill.date, range.from), lte(Bill.date, range.to)))
       .orderBy(asc(Bill.date), asc(Bill.createdAt))
@@ -42,8 +43,12 @@ export async function GET(request: Request) {
   const view = wantsUsd && fx ? "USD" : "INR";
   const usdRate = fx?.rate ?? null;
 
+  const projectIds = [...new Set(rows.flatMap((r) => r.allocations.map((a) => a.project)))];
+  const projects = projectIds.length ? await db().select({ _id: Project._id, projectNo: Project.projectNo, title: Project.title }).from(Project).where(inList(Project._id, projectIds)) : [];
+  const projectLabels = new Map(projects.map((p) => [p._id, `${p.projectNo} - ${p.title}`]));
+
   const monthLabel = fmtDate(range.from, "MMMM yyyy");
-  const doc = billsReportPdf({ company: settings.company, month, rows, prevTotal: sumBills(previous, view, usdRate), preparedBy: user.name, view, usdRate });
+  const doc = billsReportPdf({ company: settings.company, month, rows, prevTotal: sumBills(previous, view, usdRate), preparedBy: user.name, view, usdRate, projectLabels });
   await audit(user, { action: "export", entity: "bill", ref: month, summary: `Downloaded the expense report for ${monthLabel} (${rows.length} bills, ${view})` });
   return pdfResponse(doc, `expense-report-${month}${view === "USD" ? "-usd" : ""}.pdf`, false);
 }

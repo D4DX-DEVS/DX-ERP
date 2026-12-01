@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import {
   Attendance,
   AttendanceCorrection,
+  Bill,
   Designation,
   Expense,
   Invoice,
@@ -352,6 +353,18 @@ export const loadApprovalQueues = cache(async (user: CurrentUser): Promise<Appro
 });
 
 /* ---------------------------------------------------------------- finance */
+
+/** Company bills per month ("yyyy-MM" → rupees) from `sinceMonth`, for people who manage bills. */
+export const loadBillTotals = cache(async (): Promise<Map<string, number>> => {
+  const { sinceMonth } = getPeriods();
+  const billMonth = sql<string>`substr(${Bill.date}, 1, 7)`;
+  const rows = await db()
+    .select({ month: billMonth, amount: sql<number>`coalesce(sum(${Bill.amountInr}), 0)`.mapWith(Number) })
+    .from(Bill)
+    .where(gte(Bill.date, `${sinceMonth}-01`))
+    .groupBy(billMonth);
+  return new Map(rows.map((r) => [r.month, r.amount]));
+});
 
 export interface FinanceSeries {
   /** Per month ("yyyy-MM"), from `since` to the current month. */

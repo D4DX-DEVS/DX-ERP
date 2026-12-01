@@ -1,0 +1,1 @@
+ALTER TABLE `bills` ADD `allocations` text DEFAULT '[]' NOT NULL;

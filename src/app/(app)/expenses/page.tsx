@@ -18,10 +18,12 @@ import { ButtonLink, buttonClass } from "@/components/ui/button";
 import { Chip, StatusChip } from "@/components/ui/chip";
 import { EmptyRow, TableWrap, THead, Th, Td, Tr } from "@/components/ui/table";
 import { ChipFilters, ClearFilters, DateFilter, FilterBar, Pagination, SearchInput, SelectFilter, SortSelect } from "@/components/ui/filters";
-import { LinkTabs } from "@/components/ui/tabs";
+import { LinkTabs, Segmented } from "@/components/ui/tabs";
 import { Menu } from "@/components/ui/menu";
 import { HBarList } from "@/components/ui/charts";
-import { expenseFilters, expenseTabCounts, expenseTabs, EXPENSE_STATUSES, resolveView } from "./data";
+import { expenseFilters, expenseMonth, expenseTabCounts, expenseTabs, EXPENSE_STATUSES, resolveView } from "./data";
+import { MonthNav } from "@/app/(app)/attendance/_components/month-nav";
+import { shareInr, splitBill } from "./bills/money";
 import { ApproveExpenseButton, PayExpenseDialog, RejectExpenseButton } from "./expense-actions";
 import { EXPENSE_TYPE_LABEL } from "./constants";
 
@@ -63,7 +65,12 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
   const approve = can(user, "expenses.approve");
   const staff = isStaff(user);
   const today = todayKey();
-  const month = monthRange(monthKey());
+  // The month the cards and the All / My lists cover (Approvals and To pay show this month's cards); null = all time.
+  const listMonth = expenseMonth(view, sp);
+  const allTime = (view === "mine" || view === "all") && listMonth === null;
+  const month = allTime ? null : monthRange(listMonth ?? monthKey());
+  const period = month ? fmtDate(month.from, "MMMM") : "All time";
+  const inPeriod = (col: typeof Expense.date | typeof Bill.date) => (month ? and(gte(col, month.from), lte(col, month.to)) : undefined);
   const page = pageParam(sp);
   const sort = sortParam(sp, SORTS);
   const { filter, withoutStatus } = expenseFilters(user, view, sp);
@@ -95,20 +102,20 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
     db().$count(Expense, filter),
     db().select({ status: Expense.status, amount: sumAmount, count: sql<number>`count(*)`.mapWith(Number) }).from(Expense).where(withoutStatus).groupBy(Expense.status),
     db().select({ category: Expense.category, amount: sumAmount, count: sql<number>`count(*)`.mapWith(Number) }).from(Expense).where(filter).groupBy(Expense.category).orderBy(desc(sumAmount)),
-    totalOf(and(scope, inList(Expense.status, ["submitted", "approved", "paid"]), gte(Expense.date, month.from), lte(Expense.date, month.to))),
+    totalOf(and(scope, inList(Expense.status, ["submitted", "approved", "paid"]), inPeriod(Expense.date))),
     totalOf(and(scope, eq(Expense.status, "submitted"))),
     totalOf(and(scope, eq(Expense.status, "approved"), eq(Expense.type, "reimbursable"))),
     db()
       .select({ project: Expense.project, amount: sumAmount })
       .from(Expense)
-      .where(and(scope, isNotNull(Expense.project), inList(Expense.status, ["approved", "paid"]), gte(Expense.date, month.from), lte(Expense.date, month.to)))
+      .where(and(scope, isNotNull(Expense.project), inList(Expense.status, ["approved", "paid"]), inPeriod(Expense.date)))
       .groupBy(Expense.project),
     expenseTabCounts(user),
     bills
       ? db()
           .select({ amount: sql<number>`coalesce(sum(${Bill.amountInr}), 0)`.mapWith(Number), count: sql<number>`count(*)`.mapWith(Number) })
           .from(Bill)
-          .where(and(gte(Bill.date, month.from), lte(Bill.date, month.to)))
+          .where(inPeriod(Bill.date))
           .then(([r]) => r)
       : Promise.resolve(null),
     approve && view !== "approve"
@@ -130,10 +137,23 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
     view === "all" ? peopleOptions({ includeExited: true }) : Promise.resolve([]),
   ]);
 
-  const names = await namesFor([...rows.map((r) => r.user), ...pendingForMe.map((r) => r.user)]);
+  const [names, splitBills] = await Promise.all([
+    namesFor([...rows.map((r) => r.user), ...pendingForMe.map((r) => r.user)]),
+    // Bills split across projects count towards what each project was charged.
+    bills
+      ? db()
+          .select({ amount: Bill.amount, amountInr: Bill.amountInr, allocations: Bill.allocations })
+          .from(Bill)
+          .where(and(inPeriod(Bill.date), sql`${Bill.allocations} != '[]'`))
+      : Promise.resolve([]),
+  ]);
   const projectLabel = new Map(projects.map((p) => [p._id, p.projectNo]));
   const statusTotals = new Map(byStatus.map((s) => [s.status, s]));
-  const chargedTotal = charged.reduce((s, c) => s + c.amount, 0);
+  const chargedByProject = new Map(charged.flatMap((c) => (c.project ? [[c.project, c.amount] as const] : [])));
+  for (const b of splitBills) {
+    for (const x of splitBill(b.amount, b.allocations).shares) chargedByProject.set(x.project, (chargedByProject.get(x.project) ?? 0) + shareInr(x.amount, b));
+  }
+  const chargedTotal = [...chargedByProject.values()].reduce((s, v) => s + v, 0);
   const hasFilters = ["status", "category", "project", "department", "person", "from", "to", "q"].some((k) => param(sp, k));
   const scopeLabel = viewAll ? "Everyone" : "You";
 
@@ -141,11 +161,20 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
 
   const exportHref = (format: string) => {
     const q = new URLSearchParams({ view, format });
-    for (const k of ["status", "category", "project", "department", "person", "from", "to", "q"]) {
+    for (const k of ["month", "status", "category", "project", "department", "person", "from", "to", "q"]) {
       const v = param(sp, k);
       if (v) q.set(k, v);
     }
     return `/expenses/export?${q.toString()}`;
+  };
+
+  // Month links keep the view and the filters.
+  const keep = Object.fromEntries(["view", "status", "category", "project", "department", "person", "from", "to", "q", "sort"].map((k) => [k, param(sp, k) || undefined]));
+  keep.view = view;
+  const periodHref = (m: string) => {
+    const q = new URLSearchParams(Object.entries(keep).filter((e): e is [string, string] => Boolean(e[1])));
+    q.set("month", m);
+    return `/expenses?${q.toString()}`;
   };
 
   const showActions = view === "approve" || view === "pay";
@@ -158,6 +187,17 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
         title={viewAll || approve ? "Expenses" : "My expenses"}
         actions={
           <>
+            {(view === "mine" || view === "all") && (
+              <>
+                <Segmented
+                  items={[
+                    { href: periodHref(listMonth ?? monthKey()), label: "By month", active: !allTime },
+                    { href: periodHref("all"), label: "All time", active: allTime },
+                  ]}
+                />
+                {listMonth && <MonthNav basePath="/expenses" month={listMonth} params={keep} />}
+              </>
+            )}
             <Menu
               label="Export expenses"
               trigger={
@@ -184,12 +224,22 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
 
       {/* Phones: all four on one row, with short labels and compact amounts. */}
       <div className="grid grid-cols-4 gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-4">
-        <StatCard
-          compact
-          label={<ShortOnPhone short="Recorded">Recorded · {fmtDate(month.from, "MMMM")}</ShortOnPhone>}
-          value={money(recorded.amount)}
-          sub={`${plural(recorded.count, "entry", "entries")} · ${scopeLabel.toLowerCase()}`}
-        />
+        {billsMonth ? (
+          // Company bills count towards what was spent, beside the recorded claims.
+          <StatCard
+            compact
+            label={<ShortOnPhone short="Spent">Total spent · {period}</ShortOnPhone>}
+            value={money(recorded.amount + billsMonth.amount)}
+            sub={`${inrCompact(recorded.amount)} claims · ${inrCompact(billsMonth.amount)} bills`}
+          />
+        ) : (
+          <StatCard
+            compact
+            label={<ShortOnPhone short="Recorded">Recorded · {period}</ShortOnPhone>}
+            value={money(recorded.amount)}
+            sub={`${plural(recorded.count, "entry", "entries")} · ${scopeLabel.toLowerCase()}`}
+          />
+        )}
         <StatCard
           compact
           label={<ShortOnPhone short="Pending">Waiting for approval</ShortOnPhone>}
@@ -202,7 +252,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
           value={money(toReimburse.amount)}
           sub={`${plural(toReimburse.count, "approved claim")} · direct or with payroll`}
         />
-        <StatCard compact label={<ShortOnPhone short="Projects">Charged to projects</ShortOnPhone>} value={money(chargedTotal)} sub={`${plural(charged.length, "project")} this month`} />
+        <StatCard compact label={<ShortOnPhone short="Projects">Charged to projects</ShortOnPhone>} value={money(chargedTotal)} sub={`${plural(chargedByProject.size, "project")} · ${month ? fmtDate(month.from, "MMMM") : "all time"}${splitBills.length ? " · incl. bills" : ""}`} />
       </div>
 
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
@@ -226,7 +276,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
               <DateFilter param="from" label="From" />
               <DateFilter param="to" label="to" />
               <SortSelect options={sort.options} />
-              <ClearFilters keep={["view"]} />
+              <ClearFilters keep={["view", "month"]} />
             </FilterBar>
           </div>
           <TableWrap phone={showPerson ? [1, 4, 6, "last"] : [1, 3, 5, "last"]} tablet={showPerson ? [1, 3, 4, 6, "last"] : [1, 2, 3, 5, "last"]}>
@@ -304,7 +354,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
         <aside className="flex min-w-0 flex-col gap-4">
           {billsMonth && view === "all" && (
             <Card>
-              <CardHeader title={`Company bills · ${fmtDate(month.from, "MMMM")}`} subtitle="Tools, hosting and other running costs" href="/expenses/bills" hrefLabel="Open bills" />
+              <CardHeader title={`Company bills · ${period}`} subtitle="Tools, hosting and other running costs" href="/expenses/bills" hrefLabel="Open bills" />
               <CardBody>
                 <dl className="flex flex-col gap-2 text-[13px]">
                   <div className="flex justify-between gap-2">
@@ -316,7 +366,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
                     <dd className="font-semibold tabular">{inr(recorded.amount)}</dd>
                   </div>
                   <div className="flex justify-between gap-2 border-t border-line-soft pt-2 text-sm">
-                    <dt className="font-semibold text-ink">Total spend this month</dt>
+                    <dt className="font-semibold text-ink">Total spent</dt>
                     <dd className="font-bold text-ink tabular">{inr(billsMonth.amount + recorded.amount)}</dd>
                   </div>
                 </dl>
@@ -325,7 +375,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
           )}
           {showAside && (
             <Card>
-              <CardHeader title="By category" subtitle={hasFilters ? "For the current filters" : "All time"} />
+              <CardHeader title="By category" subtitle={`${month ? fmtDate(month.from, "MMMM yyyy") : "All time"}${hasFilters ? " · current filters" : ""}`} />
               <CardBody>
                 {byCategory.length === 0 ? <p className="text-[13px] text-muted">No expenses to total yet.</p> : <HBarList format="inr" rows={byCategory.map((c) => ({ label: c.category, value: c.amount, hint: `${c.category} · ${plural(c.count, "entry", "entries")}` }))} />}
               </CardBody>

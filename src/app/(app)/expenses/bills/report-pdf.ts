@@ -1,12 +1,12 @@
 import "server-only";
 import type { jsPDF } from "jspdf";
 import type { AppSettings } from "@/lib/config-defaults";
-import type { BillCurrency } from "@/lib/models";
+import type { BillAllocation, BillCurrency } from "@/lib/models";
 import { boxPair, ensureSpace, signatureBlock, wordsAndTotals } from "@/lib/pdf/boxes";
 import { createDoc, finalize, heading, paragraph, pdfAmount, pdfMoney, PDF_COLORS, table } from "@/lib/pdf/base";
 import { integerInWords, rupeesInWords } from "@/lib/payroll/words";
 import { addMonths, fmtDate, fmtDateTime, monthRange } from "@/lib/time";
-import { billValue } from "./money";
+import { billValue, splitBill } from "./money";
 
 /** Tighter rows than the default table, so a typical month (with the signature) fits on one page. */
 const COMPACT = { font: "helvetica", fontSize: 8.5, cellPadding: { top: 1.5, bottom: 1.5, left: 2.2, right: 2.2 }, textColor: PDF_COLORS.ink, lineColor: PDF_COLORS.line, lineWidth: 0.2 } as const;
@@ -23,6 +23,7 @@ export interface BillRow {
   amountInr: number;
   notes: string | null;
   attachments: unknown[];
+  allocations: BillAllocation[];
 }
 
 function dollarsInWords(amount: number): string {
@@ -43,6 +44,7 @@ export function billsReportPdf({
   preparedBy,
   view,
   usdRate,
+  projectLabels,
 }: {
   company: AppSettings["company"];
   month: string;
@@ -52,6 +54,8 @@ export function billsReportPdf({
   preparedBy: string;
   view: BillCurrency;
   usdRate: number | null;
+  /** Project id → "PRJ-0001 · Title", for the split. */
+  projectLabels: Map<string, string>;
 }): jsPDF {
   const range = monthRange(month);
   const prev = monthRange(addMonths(month, -1));
@@ -67,6 +71,17 @@ export function billsReportPdf({
     const c = m.get(r.category) ?? { count: 0, amount: 0 };
     return m.set(r.category, { count: c.count + 1, amount: c.amount + value(r) });
   }, new Map<string, { count: number; amount: number }>())].sort((a, b) => b[1].amount - a[1].amount);
+
+  // What each project carries of the month's bills (shares in proportion to each bill's value in the report currency).
+  const byProject = [...rows.reduce((m, r) => {
+    const { shares } = splitBill(r.amount, r.allocations);
+    for (const x of shares) {
+      const c = m.get(x.project) ?? { count: 0, amount: 0 };
+      m.set(x.project, { count: c.count + 1, amount: c.amount + (r.amount ? (x.amount / r.amount) * value(r) : 0) });
+    }
+    return m;
+  }, new Map<string, { count: number; amount: number }>())].sort((a, b) => b[1].amount - a[1].amount);
+  const notSplit = Math.round((total - byProject.reduce((t, [, c]) => t + c.amount, 0)) * 100) / 100;
 
   // The other currency under each bill, so both figures are on record.
   const other = (r: BillRow): string | null => {
@@ -144,6 +159,26 @@ export function billsReportPdf({
       },
     });
     y += 5;
+
+    if (byProject.length) {
+      y = heading(b, "Split by project", y);
+      y = table(b, {
+        startY: y,
+        head: [["Project", "Bills", "Share", `Amount (${unit})`]],
+        body: [
+          ...byProject.map(([id, c]) => [projectLabels.get(id) ?? "Removed project", String(c.count), `${total > 0 ? Math.round((c.amount / total) * 1000) / 10 : 0}%`, amount(c.amount)]),
+          ...(notSplit > 0.004 ? [["Not split to projects (company-wide)", "", `${total > 0 ? Math.round((notSplit / total) * 1000) / 10 : 0}%`, amount(notSplit)]] : []),
+        ],
+        foot: [["Total", "", "100%", amount(total)]],
+        showFoot: "lastPage",
+        styles: { ...COMPACT },
+        columnStyles: { 1: { cellWidth: 22, halign: "center" }, 2: { cellWidth: 22, halign: "center" }, 3: { cellWidth: 32, halign: "right" } },
+        didParseCell: (data) => {
+          if (data.section !== "body" && data.column.index > 0) data.cell.styles.halign = data.column.index === 3 ? "right" : "center";
+        },
+      });
+      y += 5;
+    }
   }
 
   // Amount in words on the left, the signatory on the right of the same band (the total is in the tables and summary).

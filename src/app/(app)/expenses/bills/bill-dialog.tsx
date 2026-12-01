@@ -11,6 +11,7 @@ import { Input, Select, Textarea } from "@/components/ui/input";
 import { inr } from "@/lib/format";
 import { BILL_CATEGORIES } from "../constants";
 import { copyPreviousMonthBills, deleteBill, saveBill, suggestUsdRate } from "./actions";
+import { SplitEditor, type SplitRow } from "./split-editor";
 
 export interface BillInitial {
   id?: string;
@@ -24,6 +25,8 @@ export interface BillInitial {
   notes: string;
   /** The vendor's invoice / receipt files already attached. */
   attachments: UploadedFile[];
+  /** Project split: `fixed` is "" for an equal share. */
+  allocations: SplitRow[];
 }
 
 function BillForm({ initial, monthLabel, defaultRate, onDone }: { initial: BillInitial; monthLabel: string; defaultRate: number | null; onDone: () => void }) {
@@ -34,6 +37,7 @@ function BillForm({ initial, monthLabel, defaultRate, onDone }: { initial: BillI
   // Once the person types a rate, changing the date no longer replaces it.
   const [rateTouched, setRateTouched] = useState(Boolean(initial.id && initial.rate));
   const [fetching, setFetching] = useState(false);
+  const [split, setSplit] = useState<SplitRow[]>(initial.allocations);
 
   async function refreshRate(date: string) {
     if (rateTouched || !date) return;
@@ -46,7 +50,12 @@ function BillForm({ initial, monthLabel, defaultRate, onDone }: { initial: BillI
   const inrValue = currency === "USD" ? (Number(amount) || 0) * (Number(rate) || 0) : Number(amount) || 0;
 
   return (
-    <ActionForm action={(input) => saveBill(initial.id, input)} successMessage={initial.id ? "Bill updated" : "Bill added"} onSuccess={onDone}>
+    <ActionForm
+      action={(input) => saveBill(initial.id, input)}
+      values={{ allocations: split.map((r) => ({ project: r.project, fixed: r.fixed.trim() === "" ? undefined : r.fixed })) }}
+      successMessage={initial.id ? "Bill updated" : "Bill added"}
+      onSuccess={onDone}
+    >
       <FormGrid>
         <Field label="Expense name" name="name" required className="sm:col-span-2">
           <Input id="name" name="name" defaultValue={initial.name} maxLength={200} placeholder="e.g. ChatGPT Team, Cloudflare Workers Paid" autoComplete="off" />
@@ -116,6 +125,9 @@ function BillForm({ initial, monthLabel, defaultRate, onDone }: { initial: BillI
         <Field label="Notes" name="notes" className="sm:col-span-2">
           <Textarea id="notes" name="notes" rows={2} defaultValue={initial.notes} maxLength={1000} placeholder="Optional: plan, invoice number, paid via …" />
         </Field>
+        <Field label="Split across projects" name="split" hint="Optional. Tick the projects that share this cost." className="sm:col-span-2">
+          <SplitEditor amount={Number(amount) || 0} symbol={currency === "USD" ? "$" : "₹"} value={split} onChange={setSplit} />
+        </Field>
         <Field label="Invoice" name="attachments" className="sm:col-span-2">
           <FileUpload name="attachments" context={{ entityType: "bill", entityId: initial.id }} initial={initial.attachments} label="Attach invoice" />
         </Field>
@@ -135,7 +147,7 @@ export function AddBill({ defaultDate, monthLabel, defaultRate }: { defaultDate:
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen} title="Add bill" description="A company cost such as an AI tool, hosting or a subscription, in rupees or dollars." trigger={<Button icon={<Plus className="size-4" aria-hidden />}>Add bill</Button>}>
-      <BillForm initial={{ date: defaultDate, name: "", category: "Other", currency: "INR", amount: "", rate: "", notes: "", attachments: [] }} monthLabel={monthLabel} defaultRate={defaultRate} onDone={() => setOpen(false)} />
+      <BillForm initial={{ date: defaultDate, name: "", category: "Other", currency: "INR", amount: "", rate: "", notes: "", attachments: [], allocations: [] }} monthLabel={monthLabel} defaultRate={defaultRate} onDone={() => setOpen(false)} />
     </Dialog>
   );
 }

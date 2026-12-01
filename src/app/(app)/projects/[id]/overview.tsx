@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { and, asc, count, desc, eq, gte, isNotNull, isNull, lt, lte, ne, sql } from "drizzle-orm";
-import { Expense, Invoice, Issue, Payment, PROJECT_LINK_KINDS, Task, TimesheetEntry, type IProject } from "@/lib/models";
+import { Bill, Expense, Invoice, Issue, Payment, PROJECT_LINK_KINDS, Task, TimesheetEntry, type IProject } from "@/lib/models";
 import { can, type CurrentUser } from "@/lib/auth/session";
 import type { AppSettings } from "@/lib/config-defaults";
 import { db } from "@/lib/db";
-import { inList, notInList } from "@/lib/sql";
+import { inList, jsonHasField, notInList } from "@/lib/sql";
+import { shareInr, splitBill } from "../../expenses/bills/money";
 import { inr, inrCompact } from "@/lib/format";
 import { statusLabel, statusTone, TONE_CLASSES } from "@/lib/status";
 import { diffDays, fmtDate, formatHours, monthKey, monthRange, todayKey } from "@/lib/time";
@@ -129,10 +130,10 @@ export async function Overview({
   const statusTotal = statusRows.reduce((s, r) => s + r.n, 0);
 
   // Billing (restricted to users with `projects.financials`)
-  let billing: { invoiced: number; received: number; expenses: number; invoices: Map<string, { number: string; status: string }> } | null = null;
+  let billing: { invoiced: number; received: number; expenses: number; bills: number; invoices: Map<string, { number: string; status: string }> } | null = null;
   if (caps.financials) {
     const invoiceIds = project.milestones.map((m) => m.invoice).filter((x): x is string => Boolean(x));
-    const [invoiceTotals, payments, expenseTotals, invoiceDocs] = await Promise.all([
+    const [invoiceTotals, payments, expenseTotals, invoiceDocs, sharedBills] = await Promise.all([
       db()
         .select({ total: sql<number>`coalesce(sum(${Invoice.total}), 0)`.mapWith(Number) })
         .from(Invoice)
@@ -147,6 +148,8 @@ export async function Overview({
         .from(Expense)
         .where(and(eq(Expense.project, projectId), inList(Expense.status, ["approved", "paid"]))),
       invoiceIds.length ? db().select({ _id: Invoice._id, invoiceNo: Invoice.invoiceNo, draftNo: Invoice.draftNo, status: Invoice.status }).from(Invoice).where(inList(Invoice._id, invoiceIds)) : [],
+      // Company bills (hosting, tools …) split across this project.
+      db().select({ amount: Bill.amount, amountInr: Bill.amountInr, allocations: Bill.allocations }).from(Bill).where(jsonHasField(Bill.allocations, "project", projectId)),
     ]);
     const paid = payments.find((p) => p.type === "payment")?.total ?? 0;
     const refunded = payments.find((p) => p.type === "refund")?.total ?? 0;
@@ -154,6 +157,7 @@ export async function Overview({
       invoiced: invoiceTotals[0]?.total ?? 0,
       received: paid - refunded,
       expenses: expenseTotals[0]?.total ?? 0,
+      bills: Math.round(sharedBills.reduce((t, b) => t + shareInr(splitBill(b.amount, b.allocations).shares.find((x) => x.project === projectId)?.amount ?? 0, b), 0) * 100) / 100,
       invoices: new Map(invoiceDocs.map((i) => [i._id, { number: i.invoiceNo ?? i.draftNo, status: i.status }])),
     };
   }
@@ -400,13 +404,14 @@ export async function Overview({
         <Card>
           <CardHeader title="Budget & billing" subtitle="Visible to users with project financials access" />
           <CardBody className="flex flex-col gap-5">
-            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
               {[
                 ["Budget", project.budget],
                 ["Invoiced", billing.invoiced],
                 ["Received", billing.received],
                 ["Outstanding", Math.max(0, billing.invoiced - billing.received)],
                 ["Expenses", billing.expenses],
+                ["Running costs", billing.bills],
                 ["Remaining to invoice", Math.max(0, project.budget - billing.invoiced)],
               ].map(([label, value]) => (
                 <div key={label as string} className="rounded-xl bg-field px-3 py-2.5">
