@@ -48,6 +48,8 @@ export interface ContractOption {
 
 export interface InvoiceFormInitial {
   id?: string;
+  /** "" on a draft that takes the next automatic number when issued. */
+  invoiceNo: string;
   client: string;
   project: string;
   contract: string;
@@ -86,6 +88,7 @@ export function InvoiceForm({
   taxes,
   paymentTerms,
   billing,
+  nextInvoiceNo,
   issued = false,
 }: {
   initial: InvoiceFormInitial;
@@ -96,6 +99,8 @@ export function InvoiceForm({
   taxes: TaxRate[];
   paymentTerms: { label: string; days: number }[];
   billing: BillingInfo & { canConfigure: boolean };
+  /** The automatic number a draft left blank would take if issued now. */
+  nextInvoiceNo: string;
   /** Editing an invoice that has already been issued (or paid, or cancelled). */
   issued?: boolean;
 }) {
@@ -172,10 +177,7 @@ export function InvoiceForm({
       className="gap-5"
     >
       <Card>
-        <CardHeader
-          title="Billing details"
-          subtitle={issued ? "Who is being billed and what the invoice relates to." : "Who is being billed and what the invoice relates to. The invoice number (INV0001 …) is assigned when it is issued."}
-        />
+        <CardHeader title="Billing details" subtitle="Who is being billed and what the invoice relates to." />
         <CardBody>
           <FormGrid>
             <Field label="Client" name="client" required>
@@ -220,6 +222,14 @@ export function InvoiceForm({
                   </option>
                 ))}
               </Select>
+            </Field>
+            <Field
+              label="Invoice number"
+              name="invoiceNo"
+              required={issued}
+              hint={issued ? "Up to 16 letters, digits, - or /." : "Leave blank to take the next number when issued. Up to 16 letters, digits, - or /."}
+            >
+              <Input id="invoiceNo" name="invoiceNo" defaultValue={initial.invoiceNo} placeholder={issued ? undefined : `${nextInvoiceNo} (automatic)`} maxLength={16} className="uppercase placeholder:normal-case" autoComplete="off" />
             </Field>
             <Field label="Issue date" name="issueDate" required>
               <Input id="issueDate" name="issueDate" type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} />

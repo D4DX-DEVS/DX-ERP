@@ -35,9 +35,13 @@ const itemSchema = z.object({
 });
 
 const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+/** GST rule 46: up to 16 characters, letters, digits, hyphen and slash. Stored upper-case. */
+const INVOICE_NO = /^[A-Z0-9/-]{1,16}$/;
 
 const draftSchema = z.object({
   id: zs.optId(),
+  // Blank on a draft: it takes the next automatic number (INV0001 …) when issued.
+  invoiceNo: z.preprocess((v) => (typeof v === "string" && v.trim() ? v.trim().toUpperCase() : undefined), z.string().regex(INVOICE_NO, "Up to 16 letters, digits, - or /").optional()),
   client: zs.id("Client"),
   project: zs.optId(),
   contract: zs.optId(),
@@ -168,8 +172,13 @@ export async function saveInvoice(input: Record<string, unknown>): Promise<Actio
     const totals = computeTotals(data.items, data.discount ?? 0);
     if ((data.discount ?? 0) > totals.subtotal) throw new ActionError("The discount cannot exceed the subtotal.", { discount: "Cannot exceed the subtotal" });
 
-    // The invoice number is not edited here: drafts get theirs when issued, and an issued invoice keeps its own.
+    if (data.invoiceNo) {
+      const [taken] = await db().select({ id: Invoice._id }).from(Invoice).where(eq(Invoice.invoiceNo, data.invoiceNo)).limit(1);
+      if (taken && taken.id !== data.id) throw new ActionError(`Invoice number ${data.invoiceNo} is already used.`, { invoiceNo: "Already used by another invoice" });
+    }
+
     const fields = {
+      invoiceNo: data.invoiceNo ?? null,
       client: data.client,
       project: data.project ?? null,
       contract: data.contract ?? null,
@@ -191,7 +200,10 @@ export async function saveInvoice(input: Record<string, unknown>): Promise<Actio
 
     if (data.id) {
       const before = await loadInvoice(data.id);
-      if (before.status !== "draft") return { id: await updateIssuedInvoice(user, before, fields, client) };
+      if (before.status !== "draft") {
+        if (!data.invoiceNo) throw new ActionError("An issued invoice needs an invoice number.", { invoiceNo: "Invoice number is required" });
+        return { id: await updateIssuedInvoice(user, before, fields, client) };
+      }
       const [updated] = await db()
         .update(Invoice)
         .set({ ...fields, history: jsonPush(Invoice.history, { _id: newId(), action: "edited", by: user._id, byName: user.name, at: new Date() }) })
@@ -332,7 +344,10 @@ export async function deleteInvoice(id: string): Promise<ActionResult<null>> {
   }, "Invoice deleted");
 }
 
-/** Issues a draft: gives it the next invoice number (INV0001 …), snapshots the billing details and marks the milestone invoiced. */
+/**
+ * Issues a draft: keeps the invoice number typed on it or gives it the next one (INV0001 …), snapshots the billing
+ * details and marks the milestone invoiced.
+ */
 export async function issueInvoice(id: string): Promise<ActionResult<{ invoiceNo: string }>> {
   return runAction(async () => {
     const user = await actionPermission("invoices.manage");
@@ -371,7 +386,7 @@ export async function issueInvoice(id: string): Promise<ActionResult<{ invoiceNo
         billedTo = latest;
       }
       if (claimed.items.length === 0 || claimed.total <= 0) throw new ActionError("Add line items with a total above zero before issuing.");
-      invoiceNo = await withNextNumber("invoice", async (no) => {
+      const stamp = async (no: string) => {
         await db()
           .update(Invoice)
           .set({
@@ -389,7 +404,9 @@ export async function issueInvoice(id: string): Promise<ActionResult<{ invoiceNo
           })
           .where(eq(Invoice._id, id));
         return no;
-      });
+      };
+      // A number typed on the draft is kept (unique, checked when it was saved); otherwise the next automatic one.
+      invoiceNo = claimed.invoiceNo ? await stamp(claimed.invoiceNo) : await withNextNumber("invoice", stamp);
     } catch (error) {
       // Only drafts lack a billing snapshot, so this undoes the claim only when issuing did not complete.
       await db()

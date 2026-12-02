@@ -172,7 +172,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
                 Clone
               </ButtonLink>
             )}
-            {manage && isDraft && <IssueInvoiceButton id={id} />}
+            {manage && isDraft && <IssueInvoiceButton id={id} invoiceNo={inv.invoiceNo} />}
             {money && payable && <RecordPaymentDialog id={id} balance={inv.balance} today={today} />}
           </>
         }

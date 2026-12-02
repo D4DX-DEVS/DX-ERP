@@ -48,6 +48,7 @@ export default async function NewInvoicePage({ searchParams }: { searchParams: P
     const term = options.paymentTerms.find((t) => t.days === clone.paymentTermDays);
     const project = clone.project ? options.projects.find((p) => p.id === clone.project) : undefined;
     initial = {
+      invoiceNo: "",
       client: clone.client,
       project: project?.id ?? "",
       contract: clone.contract && options.contracts?.some((c) => c.id === clone.contract) ? clone.contract : "",
@@ -72,6 +73,7 @@ export default async function NewInvoicePage({ searchParams }: { searchParams: P
     const defaultTaxes = options.taxes.filter((t) => ["CGST", "SGST"].includes(t.name.toUpperCase()));
     const net15 = options.paymentTerms.find((t) => t.days === 15) ?? options.paymentTerms[0];
     initial = {
+      invoiceNo: "",
       client: options.clients.some((c) => c.id === clientId) ? clientId : "",
       project: project?.id ?? "",
       contract: project?.contract && options.contracts?.some((c) => c.id === project.contract) ? project.contract : "",
@@ -109,6 +111,7 @@ export default async function NewInvoicePage({ searchParams }: { searchParams: P
         taxes={options.taxes}
         paymentTerms={options.paymentTerms}
         billing={options.billing}
+        nextInvoiceNo={options.nextInvoiceNo}
       />
     </PageBody>
   );

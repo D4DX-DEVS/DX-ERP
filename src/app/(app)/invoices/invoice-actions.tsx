@@ -11,9 +11,12 @@ import { inr } from "@/lib/format";
 import { cancelInvoice, deleteInvoice, issueInvoice, recordAdjustment, recordPayment, recordRefund } from "./actions";
 import { INVOICE_PAYMENT_METHODS } from "./totals";
 
-export function IssueInvoiceButton({ id }: { id: string }) {
+export function IssueInvoiceButton({ id, invoiceNo }: { id: string; invoiceNo: string | null }) {
+  const confirm = invoiceNo
+    ? `Issue this invoice as ${invoiceNo}? It records the client's current billing details.`
+    : "Issue this invoice? It takes the next invoice number (INV0001 …) and records the client's current billing details.";
   return (
-    <ActionButton action={() => issueInvoice(id)} confirm="Issue this invoice? It takes the next invoice number (INV0001 …) and records the client's current billing details." successMessage="Invoice issued">
+    <ActionButton action={() => issueInvoice(id)} confirm={confirm} successMessage="Invoice issued">
       Issue invoice
     </ActionButton>
   );

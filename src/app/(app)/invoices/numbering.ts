@@ -7,8 +7,8 @@ import { isUniqueViolation } from "@/lib/sql";
 
 /**
  * Automatic document numbers: invoices INV0001, INV0002 … (taken when issued) and payment receipts PAY0001, PAY0002 …
- * The next number is one more than the highest in use, so the sequence stays in order; numbers typed by hand in other
- * formats before numbering was automatic are left alone and ignored.
+ * The next number is one more than the highest in use, so the sequence stays in order; invoice numbers typed by hand in
+ * other formats are left alone and ignored.
  */
 const SEQUENCES = {
   invoice: { prefix: "INV", table: Invoice, column: Invoice.invoiceNo },
@@ -17,7 +17,7 @@ const SEQUENCES = {
 
 const DIGITS = 4;
 
-async function nextNumber(kind: keyof typeof SEQUENCES): Promise<string> {
+export async function nextNumber(kind: keyof typeof SEQUENCES): Promise<string> {
   const { prefix, table, column } = SEQUENCES[kind];
   const start = prefix.length + 1;
   const [row] = await db()
