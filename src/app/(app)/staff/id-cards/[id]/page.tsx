@@ -76,7 +76,7 @@ export default async function IdCardPage({ params }: { params: Promise<{ id: str
         bloodGroup: person.bloodGroup ?? "",
       };
   // What the photo is framed on in the form: the saved card, or the card the profile would print.
-  const formView = view ?? cardView({ ...defaults, token: "0".repeat(16), photo: profilePhoto }, settings);
+  const formView = view ?? cardView({ ...defaults, photo: profilePhoto }, settings);
 
   return (
     <PageBody>
@@ -93,19 +93,19 @@ export default async function IdCardPage({ params }: { params: Promise<{ id: str
 
       {exited && (
         <Alert tone="warning" title={`${person.name} has left.`}>
-          {card ? "The card's QR code no longer opens it." : "ID cards are issued to current staff only."}
+          {card ? "Their card can no longer be downloaded." : "ID cards are issued to current staff only."}
         </Alert>
       )}
       {!exited && card?.status === "revoked" && (
         <Alert tone="info" title={`Revoked${card.revokedAt ? ` on ${fmtDate(card.revokedAt)}` : ""}.`}>
-          The old card&apos;s QR code no longer works. Issuing the card again gives it a new QR code — print the new one.
+          The card can no longer be downloaded. Issue it again to print a new one.
         </Alert>
       )}
 
       <div className="grid items-start gap-4 xl:grid-cols-2">
         {!exited && (
           <Card>
-            <CardHeader title="Card details" subtitle={card ? "What is printed on the card. Saving updates the card; its QR code stays the same." : "Taken from the profile — adjust before issuing."} />
+            <CardHeader title="Card details" subtitle={card ? "What is printed on the card. Saving updates the card." : "Taken from the profile — adjust before issuing."} />
             <CardBody>
               <IdCardForm
                 userId={id}
@@ -150,7 +150,7 @@ export default async function IdCardPage({ params }: { params: Promise<{ id: str
                       action={revokeIdCard.bind(null, id)}
                       variant="danger-outline"
                       confirmTitle="Revoke this ID card?"
-                      confirm="The QR code on the printed card stops working at once. You can issue the card again later; it then gets a new QR code."
+                      confirm="The card can no longer be downloaded, by HR or by them. You can issue it again later."
                       confirmLabel="Revoke"
                     >
                       Revoke

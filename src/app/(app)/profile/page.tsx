@@ -30,7 +30,7 @@ import { ProfileCompletionBar, ProfileCompletionCard } from "../staff/_component
 import { loadProfileCompletion } from "../staff/_lib/completion-data";
 import { loadSessions } from "../staff/_lib/sessions";
 import { ProfileForm } from "./profile-form";
-import { IdCardPair } from "../staff/id-cards/_components/id-card-face";
+import { IdCardFace } from "../staff/id-cards/_components/id-card-face";
 import { ResignationCard } from "./resignation-card";
 import { revokeMySession, signOutOtherSessions } from "./actions";
 
@@ -169,6 +169,26 @@ export default async function ProfilePage() {
         <div className="mt-4 border-t border-line-soft pt-3">
           <ProfileCompletionBar completion={completion} href="#completion" />
         </div>
+        {/* Near the top on every screen size; the full card is on its own page (also in the navigation). */}
+        {idCard && (
+          <div id="id-card" className="mt-3 flex scroll-mt-20 flex-wrap items-center gap-3 rounded-xl border border-brand-100 bg-brand-50/60 p-3">
+            <Link href="/id-card" className="w-10 shrink-0" aria-hidden tabIndex={-1}>
+              <IdCardFace view={cardView({ ...idCard, photo: idCard.photo ?? publicPhoto(me.photo) }, settings)} side="front" className="shadow-none" />
+            </Link>
+            <div className="min-w-0 flex-1 basis-40">
+              <div className="text-sm font-semibold text-ink">My ID card</div>
+              <div className="text-xs text-muted">Issued {fmtDate(idCard.issuedAt)}</div>
+            </div>
+            <div className="flex gap-2">
+              <Link href="/id-card" className={buttonClass("primary", "sm")}>
+                View
+              </Link>
+              <a href={`/api/id-card/${idCard.token}?download=1`} className={buttonClass("secondary", "sm")}>
+                <Download className="size-4" aria-hidden /> PDF
+              </a>
+            </div>
+          </div>
+        )}
       </Card>
 
       <div className="grid items-start gap-4 lg:grid-cols-3">
@@ -209,28 +229,6 @@ export default async function ProfilePage() {
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
-          <Card id="id-card" className="scroll-mt-20">
-            <CardHeader
-              title="My ID card"
-              subtitle={idCard ? `Issued ${fmtDate(idCard.issuedAt)}` : undefined}
-              action={
-                idCard ? (
-                  <a href={`/api/id-card/${idCard.token}?download=1`} className={buttonClass("secondary", "sm")}>
-                    <Download className="size-4" aria-hidden /> PDF
-                  </a>
-                ) : undefined
-              }
-            />
-            <CardBody>
-              {idCard ? (
-                <a href={`/api/id-card/${idCard.token}`} target="_blank" rel="noopener" aria-label="Open my ID card (PDF)" className="block">
-                  <IdCardPair view={cardView({ ...idCard, photo: idCard.photo ?? publicPhoto(me.photo) }, settings)} />
-                </a>
-              ) : (
-                <p className="text-[13px] text-muted">HR hasn&apos;t issued your ID card yet.</p>
-              )}
-            </CardBody>
-          </Card>
           <ProfileCompletionCard
             completion={completion}
             subtitle={`${completion.done} of ${completion.total} items on file. HR fills in the employment details.`}

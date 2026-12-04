@@ -5,7 +5,7 @@
  */
 import type * as Ort from "onnxruntime-web";
 
-const ORT_URL: string = "/vendor/ort/ort.wasm.bundle.min.mjs";
+const ORT_PATH = "/vendor/ort/ort.wasm.bundle.min.mjs";
 const WASM_URL = "/vendor/ort/ort-wasm-simd-threaded.wasm";
 const MODEL_URL = "/models/modnet-fp16.onnx";
 /** MODNet works on the photo with its shorter side at 512 px, both sides a multiple of 32. */
@@ -51,8 +51,9 @@ function loadRuntime(onProgress: (megabytes: number) => void): Promise<Runtime> 
       onProgress((got[0] + got[1]) / 1e6);
     };
     const [ort, wasm, model] = await Promise.all([
-      // Served from public/, outside the app bundle: the runtime is large and only this form needs it.
-      import(/* webpackIgnore: true */ ORT_URL) as Promise<typeof Ort>,
+      // Served from public/, outside the app bundle: the runtime is large and only this form needs it. The URL is
+      // built at run time so no bundler (Turbopack, or OpenNext's esbuild pass over the server chunks) resolves it.
+      import(/* webpackIgnore: true */ new URL(ORT_PATH, location.href).href) as Promise<typeof Ort>,
       download(WASM_URL, progress(0)),
       download(MODEL_URL, progress(1)),
     ]);

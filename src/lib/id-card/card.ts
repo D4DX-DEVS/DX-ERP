@@ -9,16 +9,11 @@ import { getObjectBuffer } from "@/lib/storage";
 import { BACK, CARD_H_MM, CARD_W_MM, FRONT, layoutCard, MM_PER_PX, photoRect, qrRuns, CARD_COLORS, type CardLayout, type CardText } from "./layout";
 import { BACK_JPEG, FRONT_JPEG } from "./templates";
 
-/** QR tokens: 12 random bytes, base64url (16 characters). */
+/** Card tokens (the card's PDF link): 12 random bytes, base64url (16 characters). */
 export const ID_CARD_TOKEN = /^[A-Za-z0-9_-]{16}$/;
 
 export function newCardToken(): string {
   return Buffer.from(crypto.getRandomValues(new Uint8Array(12))).toString("base64url");
-}
-
-/** What the card's QR code opens: the card as a PDF, no sign-in. */
-export function idCardUrl(token: string): string {
-  return `${env.appUrl}/api/id-card/${token}`;
 }
 
 /** The public-bucket key behind one of our photo URLs (avatars), else undefined (e.g. a Google profile picture). */
@@ -38,8 +33,13 @@ export function cardFooter(settings: AppSettings): { address: string; website: s
   };
 }
 
+/** What the QR code on the back opens: the website printed on the front, as a link (blank = no QR code). */
+export function cardQrUrl(settings: AppSettings): string {
+  const site = cardFooter(settings).website;
+  return !site || /^https?:\/\//i.test(site) ? site : `https://${site}`;
+}
+
 export interface CardSource {
-  token: string;
   name: string;
   designation?: string | null;
   email?: string | null;
@@ -53,7 +53,8 @@ export interface CardSource {
 
 export interface CardView {
   layout: CardLayout;
-  qr: { size: number; runs: [number, number, number][] };
+  /** Null when there's no website to link to. */
+  qr: { size: number; runs: [number, number, number][] } | null;
   photoUrl?: string;
   photoFit?: IdCardPhotoFit;
 }
@@ -79,11 +80,14 @@ export function cardView(source: CardSource, settings: AppSettings): CardView {
       bloodGroup: clean(source.bloodGroup),
       address: clean(footer.address),
       website: clean(footer.website),
+      companyEmail: clean(settings.idCard.email),
+      companyPhone: clean(settings.idCard.phone),
     },
     measure,
   );
-  const { modules } = QRCode.create(idCardUrl(source.token), { errorCorrectionLevel: "M" });
-  return { layout, qr: { size: modules.size, runs: qrRuns(modules.size, modules.data) }, photoUrl: source.photo?.url, photoFit: source.photoFit ?? undefined };
+  const url = cardQrUrl(settings);
+  const qr = url ? QRCode.create(url, { errorCorrectionLevel: "M" }).modules : null;
+  return { layout, qr: qr ? { size: qr.size, runs: qrRuns(qr.size, qr.data) } : null, photoUrl: source.photo?.url, photoFit: source.photoFit ?? undefined };
 }
 
 async function loadPhoto(photo: IdCardPhoto | null | undefined): Promise<{ data: Uint8Array; format: "PNG" | "JPEG" } | undefined> {
@@ -139,22 +143,24 @@ export async function idCardPdf(source: CardSource, settings: AppSettings): Prom
   }
   view.layout.front.forEach(drawText);
 
-  // Back: artwork, the white panel repainted, the QR code, then the contact details.
+  // Back: artwork, the white panel repainted, the QR code (the company website), then the contact details.
   doc.addPage([CARD_W_MM, CARD_H_MM], "portrait");
   doc.addImage(BACK_JPEG, "JPEG", 0, 0, CARD_W_MM, CARD_H_MM);
   const panel = BACK.panel;
   doc.setFillColor(CARD_COLORS.white);
   doc.roundedRect(panel.x * k, panel.y * k, panel.size * k, panel.size * k, panel.radius * k, panel.radius * k, "F");
-  const m = (BACK.qr.size / view.qr.size) * k;
-  const x0 = (BACK.qr.cx - BACK.qr.size / 2) * k;
-  const y0 = (BACK.qr.cy - BACK.qr.size / 2) * k;
-  // One path, filled once: separate rectangles leave hairline seams between rows in most viewers.
-  doc.setFillColor(CARD_COLORS.qr);
-  for (const [r, c, len] of view.qr.runs) {
-    const [x, y] = [x0 + c * m, y0 + r * m];
-    doc.moveTo(x, y).lineTo(x + len * m, y).lineTo(x + len * m, y + m).lineTo(x, y + m).close();
+  if (view.qr) {
+    const m = (BACK.qr.size / view.qr.size) * k;
+    const x0 = (BACK.qr.cx - BACK.qr.size / 2) * k;
+    const y0 = (BACK.qr.cy - BACK.qr.size / 2) * k;
+    // One path, filled once: separate rectangles leave hairline seams between rows in most viewers.
+    doc.setFillColor(CARD_COLORS.qr);
+    for (const [r, c, len] of view.qr.runs) {
+      const [x, y] = [x0 + c * m, y0 + r * m];
+      doc.moveTo(x, y).lineTo(x + len * m, y).lineTo(x + len * m, y + m).lineTo(x, y + m).close();
+    }
+    doc.fill();
   }
-  doc.fill();
   view.layout.back.forEach(drawText);
   return doc;
 }

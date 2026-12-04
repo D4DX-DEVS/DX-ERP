@@ -20,10 +20,10 @@ export interface IdCardPhotoFit {
 }
 
 /**
- * Staff ID cards issued by HR, one row per person. The printed card's QR code opens `/api/id-card/<token>` (the card as a
- * PDF, no sign-in). Revoking the card, or the person leaving, makes that link stop working; issuing a card again after a
- * revoke gives it a new token, so the old printed card stays invalid. The text is what HR set for the card (a snapshot,
- * so the printed card and its QR PDF match until HR updates it).
+ * Staff ID cards issued by HR, one row per person. `/api/id-card/<token>` serves the card as a PDF to the person and to
+ * HR; revoking the card, or the person leaving, makes that link stop working, and issuing a card again after a revoke
+ * gives it a new token. The QR code on the back opens the company website. The text is what HR set for the card (a
+ * snapshot, so the printed card and its PDF match until HR updates it).
  */
 export const IdCard = sqliteTable(
   "id_cards",

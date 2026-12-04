@@ -153,10 +153,15 @@ export interface AppSettings {
     gstin: string;
     pan: string;
   };
-  /** Footer band of the staff ID card front; blank = the company address / website above. */
+  /**
+   * Company details on staff ID cards. Front band: address and website (blank = the company address / website above);
+   * the website is also what the QR code on the back opens. Back, under the QR code: email and phone (blank = not printed).
+   */
   idCard: {
     address: string;
     website: string;
+    email: string;
+    phone: string;
   };
   attendance: {
     workingDays: number[];
@@ -281,6 +286,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   idCard: {
     address: "",
     website: "",
+    email: "mail@d4dx.co",
+    phone: "9895989800",
   },
   attendance: {
     workingDays: [1, 2, 3, 4, 5],

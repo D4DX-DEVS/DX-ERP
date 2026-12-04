@@ -11,6 +11,7 @@ import {
   FileText,
   FolderKanban,
   GraduationCap,
+  IdCard,
   KeyRound,
   LayoutDashboard,
   LogOut,
@@ -57,4 +58,5 @@ export const NAV_ICONS: Record<NavIcon, LucideIcon> = {
   credentials: KeyRound,
   notifications: Bell,
   profile: User,
+  idCard: IdCard,
 };

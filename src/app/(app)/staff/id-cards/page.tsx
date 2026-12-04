@@ -53,15 +53,15 @@ export default async function IdCardsPage({ searchParams }: { searchParams: Prom
   ]);
   const countOf = (status: string | null) => counts.find((c) => c.status === status)?.n ?? 0;
   const filterCounts = { issued: countOf("active"), none: countOf(null), revoked: countOf("revoked") };
-  const fallback = cardFooter({ ...settings, idCard: { address: "", website: "" } });
+  const fallback = cardFooter({ ...settings, idCard: { ...settings.idCard, address: "", website: "" } });
 
   return (
     <PageBody>
       <PageHeader
         back={{ href: "/staff", label: "Staff" }}
         title="ID cards"
-        description="Issue each person's ID card. The QR code on the back opens the card as a PDF; it stops working when the card is revoked or the person leaves."
-        actions={<CardFooterButton address={settings.idCard.address} website={settings.idCard.website} fallback={fallback} />}
+        description="Issue each person's ID card. The QR code on the back opens the company website; the card's PDF stops downloading when it is revoked or the person leaves."
+        actions={<CardFooterButton details={settings.idCard} fallback={fallback} />}
       />
 
       <Card>

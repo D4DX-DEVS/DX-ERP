@@ -56,9 +56,11 @@ export function IdCardFace({ view, side, className }: { view: CardView; side: "f
         <>
           <image href="/brand/id-back.jpeg" x={0} y={0} width={CARD_W} height={CARD_H} preserveAspectRatio="none" />
           <rect x={BACK.panel.x} y={BACK.panel.y} width={BACK.panel.size} height={BACK.panel.size} rx={BACK.panel.radius} fill={CARD_COLORS.white} />
-          <svg x={BACK.qr.cx - BACK.qr.size / 2} y={BACK.qr.cy - BACK.qr.size / 2} width={BACK.qr.size} height={BACK.qr.size} viewBox={`0 0 ${qr.size} ${qr.size}`} shapeRendering="crispEdges">
-            <path d={qr.runs.map(([r, c, len]) => `M${c} ${r}h${len}v1h-${len}z`).join("")} fill={CARD_COLORS.qr} />
-          </svg>
+          {qr && (
+            <svg x={BACK.qr.cx - BACK.qr.size / 2} y={BACK.qr.cy - BACK.qr.size / 2} width={BACK.qr.size} height={BACK.qr.size} viewBox={`0 0 ${qr.size} ${qr.size}`} shapeRendering="crispEdges">
+              <path d={qr.runs.map(([r, c, len]) => `M${c} ${r}h${len}v1h-${len}z`).join("")} fill={CARD_COLORS.qr} />
+            </svg>
+          )}
           {layout.back.map((t, i) => (
             <Text key={i} t={t} />
           ))}

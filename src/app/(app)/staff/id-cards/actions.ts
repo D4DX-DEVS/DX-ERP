@@ -35,8 +35,8 @@ function photoFit(zoom = 1, x = 0, y = 0): IdCardPhotoFit | null {
 }
 
 /**
- * Issues the person's ID card, or updates the one they have (the QR link stays the same). A revoked card is issued
- * again with a new QR link, so the old printed card stays invalid.
+ * Issues the person's ID card, or updates the one they have (its PDF link stays the same). A revoked card is issued
+ * again with a new PDF link.
  */
 export async function saveIdCard(userId: string, input: Record<string, unknown>): Promise<ActionResult<{ issued: boolean }>> {
   return runAction(
@@ -91,7 +91,7 @@ export async function saveIdCard(userId: string, input: Record<string, unknown>)
         summary: `${issued ? (existing ? "Re-issued" : "Issued") : "Updated"} the ID card of ${person.name}`,
       });
       if (issued) {
-        await notify([userId], { type: "document", title: "Your ID card is ready", body: "View it and download the PDF from My profile.", link: "/profile#id-card" }, [user._id]);
+        await notify([userId], { type: "document", title: "Your ID card is ready", body: "View it and download the PDF under My ID card.", link: "/id-card" }, [user._id]);
       }
       return { issued };
     },
@@ -99,7 +99,7 @@ export async function saveIdCard(userId: string, input: Record<string, unknown>)
   );
 }
 
-/** Revokes the person's card: its QR link stops working at once. */
+/** Revokes the person's card: its PDF link stops working at once. */
 export async function revokeIdCard(userId: string): Promise<ActionResult<null>> {
   return runAction(async () => {
     const user = await actionPermission("staff.edit");
@@ -117,15 +117,15 @@ export async function revokeIdCard(userId: string): Promise<ActionResult<null>> 
   }, "ID card revoked");
 }
 
-const footerSchema = z.object({ address: zs.optText(120), website: zs.optText(60) });
+const footerSchema = z.object({ address: zs.optText(120), website: zs.optText(60), email: zs.optText(60), phone: zs.optText(30) });
 
-/** The footer band printed on every card's front (company address and website). */
+/** The company details printed on every card: address and website on the front, email and phone on the back. */
 export async function saveIdCardFooter(input: Record<string, unknown>): Promise<ActionResult<null>> {
   return runAction(async () => {
     const user = await actionPermission("staff.edit");
     const data = parse(footerSchema, input);
-    await saveSettingsSection("idCard", { address: data.address ?? "", website: data.website ?? "" }, user._id);
-    await audit(user, { action: "config", entity: "settings", entityId: "idCard", summary: "Updated the ID card address and website" });
+    await saveSettingsSection("idCard", { address: data.address ?? "", website: data.website ?? "", email: data.email ?? "", phone: data.phone ?? "" }, user._id);
+    await audit(user, { action: "config", entity: "settings", entityId: "idCard", summary: "Updated the company details on ID cards" });
     return null;
-  }, "Card footer saved");
+  }, "Company details saved");
 }

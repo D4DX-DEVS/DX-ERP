@@ -49,6 +49,8 @@ export function photoTransform(fit?: IdCardPhotoFit | null): string | undefined 
 const NAME = { baseline: 340, max: 58, twoLineMax: 48, oneLineMin: 40, width: 590 };
 const DESIGNATION = { baseline: 384, max: 30, width: 590 };
 const FOOTER = { baseline: 920, size: 12.5, left: 25, right: 626, websiteWidth: 220, globeGap: 19, globeR: 6, globeCy: 916 };
+/** Company email and phone, one line centred under the QR code. */
+const COMPANY = { baseline: 598, max: 28, width: 540 };
 /** Email, WhatsApp, location, blood group — next to the icons printed on the artwork. */
 const CONTACTS = { x: 171, baselines: [757, 807, 853, 903], max: 32, width: 454 };
 
@@ -75,6 +77,9 @@ export interface CardFields {
   /** Footer band: one-line company address and website. */
   address: string;
   website: string;
+  /** Under the QR code on the back. */
+  companyEmail: string;
+  companyPhone: string;
 }
 
 export interface CardLayout {
@@ -152,6 +157,8 @@ export function layoutCard(f: CardFields, measure: Measure): CardLayout {
     .map((value, i) => ({ value: value.trim(), y: CONTACTS.baselines[i] }))
     .filter((r) => r.value)
     .map((r) => line(r.value, CONTACTS.x, r.y, fit([r.value], false, CONTACTS.max, CONTACTS.width), false, "start", CARD_COLORS.white));
+  const company = [f.companyEmail.trim(), f.companyPhone.trim()].filter(Boolean).join("   |   ");
+  if (company) back.push(line(company, CARD_W / 2, COMPANY.baseline, fit([company], false, COMPANY.max, COMPANY.width), false, "middle", CARD_COLORS.white));
 
   return { front, globe, back };
 }

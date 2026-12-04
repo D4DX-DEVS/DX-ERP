@@ -28,7 +28,8 @@ export type NavIcon =
   | "audit"
   | "credentials"
   | "notifications"
-  | "profile";
+  | "profile"
+  | "idCard";
 
 export interface NavItem {
   key: string;
@@ -68,6 +69,8 @@ export function buildNav({ user, isManager, isMentor, badges }: NavContext): Nav
   });
 
   const sections: NavSection[] = [{ label: "", items: [item("dashboard", "Dashboard", "/dashboard", "dashboard")] }];
+  // Right under Dashboard, so it's near the top of the sidebar, the tablet rail and the phone's More sheet.
+  if (staff && !user.isSuperAdmin) sections[0].items.push(item("id-card", "My ID card", "/id-card", "idCard"));
 
   const people: NavItem[] = [];
   if (can(user, "staff.view")) people.push(item("staff", "Staff", "/staff", "staff"));
