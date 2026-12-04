@@ -15,6 +15,7 @@ import {
   Department,
   Designation,
   Education,
+  IdCard,
   LeaveRequest,
   LearningResource,
   Movement,
@@ -831,6 +832,7 @@ export async function deletePerson(userId: string): Promise<ActionResult<null>> 
       db().delete(Review).where(eq(Review.user, id)),
       db().delete(Education).where(eq(Education.user, id)),
       db().delete(BankAccount).where(eq(BankAccount.user, id)),
+      db().delete(IdCard).where(eq(IdCard.user, id)),
       db().delete(Session).where(eq(Session.user, id)),
       db().delete(Notification).where(eq(Notification.user, id)),
       // `$pull` the person from every learning resource's assignees and completions.

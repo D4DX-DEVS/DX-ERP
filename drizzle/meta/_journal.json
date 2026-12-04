@@ -134,6 +134,20 @@
       "when": 1796367633754,
       "tag": "0018_staff_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1796380432388,
+      "tag": "0019_id_cards",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1796382186706,
+      "tag": "0020_id_card_photo_fit",
+      "breakpoints": true
     }
   ]
 }

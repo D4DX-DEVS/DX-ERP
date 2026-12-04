@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { CalendarClock, Download, LogOut, Plus, Upload, UserSearch } from "lucide-react";
+import { CalendarClock, Download, IdCard, LogOut, Plus, Upload, UserSearch } from "lucide-react";
 import { can, requirePagePermission } from "@/lib/auth/session";
 import { and, asc, count, desc, eq, gt, isNotNull, isNull, lte, ne, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -158,6 +158,11 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
             {canEdit && (
               <ButtonLink href="/staff/dates" variant="secondary" icon={<CalendarClock className="size-4" />}>
                 Key dates
+              </ButtonLink>
+            )}
+            {canEdit && (
+              <ButtonLink href="/staff/id-cards" variant="secondary" icon={<IdCard className="size-4" />}>
+                ID cards
               </ButtonLink>
             )}
             {canCreate && (

@@ -17,3 +17,4 @@ export * from "./finance";
 export * from "./ops";
 export * from "./vault";
 export * from "./exit";
+export * from "./idcard";

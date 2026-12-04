@@ -55,3 +55,6 @@ next-env.d.ts
 *.deploy-aside
 !.env.cloudflare.example
 !.env.production
+
+# ONNX Runtime Web for the ID card background remover (copied from node_modules on npm install)
+/public/vendor/

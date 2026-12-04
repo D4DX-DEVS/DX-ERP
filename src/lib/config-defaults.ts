@@ -153,6 +153,11 @@ export interface AppSettings {
     gstin: string;
     pan: string;
   };
+  /** Footer band of the staff ID card front; blank = the company address / website above. */
+  idCard: {
+    address: string;
+    website: string;
+  };
   attendance: {
     workingDays: number[];
     /** Saturdays of the month that are off even though Saturday is a working day (1 = first … 5 = fifth), e.g. [2, 4]. */
@@ -272,6 +277,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
     website: "https://d4dx.co",
     gstin: "",
     pan: "",
+  },
+  idCard: {
+    address: "",
+    website: "",
   },
   attendance: {
     workingDays: [1, 2, 3, 4, 5],

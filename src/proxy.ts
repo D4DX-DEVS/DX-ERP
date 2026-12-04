@@ -30,7 +30,8 @@ function imageOrigins(): string {
 function contentSecurityPolicy(nonce: string): string {
   return [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
+    // 'wasm-unsafe-eval' lets WebAssembly compile (the ID card photo background remover); it does not allow eval().
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' blob: data: ${imageOrigins()}`,
     "font-src 'self' data:",
@@ -78,7 +79,8 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Pages only — API routes authenticate themselves and return data, not documents; static assets are excluded.
+  // Pages only — API routes authenticate themselves and return data, not documents; static assets (including the
+  // background remover's runtime in /vendor and model in /models) are excluded.
   // The service worker script and its offline page must load without a session (no redirect to /login).
-  matcher: ["/((?!api|_next/static|_next/image|brand|icon.png|apple-icon.png|favicon.ico|manifest.webmanifest|robots.txt|sw.js|offline.html).*)"],
+  matcher: ["/((?!api|_next/static|_next/image|brand|vendor/|models/|icon.png|apple-icon.png|favicon.ico|manifest.webmanifest|robots.txt|sw.js|offline.html).*)"],
 };

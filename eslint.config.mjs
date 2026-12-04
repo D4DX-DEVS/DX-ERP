@@ -18,6 +18,8 @@ const eslintConfig = defineConfig([
     "cloudflare-env.d.ts",
     // Git worktrees of parallel Claude Code sessions (their own copies and build output).
     ".claude/worktrees/**",
+    // Third-party runtime copied from node_modules (scripts/vendor-ort.mjs).
+    "public/vendor/**",
   ]),
 ]);
 

@@ -19,6 +19,7 @@ import { Invoice, Payment, Expense, Bill } from "./finance";
 import { Asset, Notification, Announcement, LearningResource, Review } from "./ops";
 import { ProjectVault, VaultItem, VaultEvent, Credential } from "./vault";
 import { Resignation, CertificateRequest } from "./exit";
+import { IdCard } from "./idcard";
 
 /**
  * Business tables included in backups / restores. Sessions, login attempts, job locks and
@@ -55,6 +56,7 @@ export const BACKUP_TABLES = {
   DailyUpdate,
   Resignation,
   CertificateRequest,
+  IdCard,
   Client,
   Lead,
   Activity,

@@ -1,15 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Laptop } from "lucide-react";
+import { Download, Laptop } from "lucide-react";
 import { and, asc, eq } from "drizzle-orm";
 import { requireUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
-import { Asset, Department, Designation, User } from "@/lib/models";
+import { cardView, publicPhoto } from "@/lib/id-card/card";
+import { Asset, Department, Designation, IdCard, User } from "@/lib/models";
 import { getSettings } from "@/lib/settings";
 import { statusTone } from "@/lib/status";
 import { fmtDate, fmtDateTime, todayKey } from "@/lib/time";
 import { PersonCell } from "@/components/ui/avatar";
+import { buttonClass } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, DetailList } from "@/components/ui/card";
 import { OptionChip, StatusChip, Tag } from "@/components/ui/chip";
 import { PageBody, PageHeader } from "@/components/ui/page";
@@ -28,6 +30,7 @@ import { ProfileCompletionBar, ProfileCompletionCard } from "../staff/_component
 import { loadProfileCompletion } from "../staff/_lib/completion-data";
 import { loadSessions } from "../staff/_lib/sessions";
 import { ProfileForm } from "./profile-form";
+import { IdCardPair } from "../staff/id-cards/_components/id-card-face";
 import { ResignationCard } from "./resignation-card";
 import { revokeMySession, signOutOtherSessions } from "./actions";
 
@@ -117,7 +120,7 @@ export default async function ProfilePage() {
   const today = todayKey();
   const personRow = (userId: string) =>
     db().select({ name: User.name, photo: User.photo, employeeId: User.employeeId }).from(User).where(eq(User._id, userId)).limit(1).then((r) => r[0]);
-  const [department, designation, manager, mentor, assets, docs, education, bank, completion] = await Promise.all([
+  const [department, designation, manager, mentor, assets, docs, education, bank, completion, idCard] = await Promise.all([
     me.department ? db().select({ name: Department.name }).from(Department).where(eq(Department._id, me.department)).limit(1).then((r) => r[0]) : undefined,
     me.designation ? db().select({ name: Designation.name }).from(Designation).where(eq(Designation._id, me.designation)).limit(1).then((r) => r[0]) : undefined,
     me.reportingManager ? personRow(me.reportingManager) : undefined,
@@ -131,6 +134,12 @@ export default async function ProfilePage() {
     loadEducation(user.id, user.id),
     loadBankAccounts(user.id, user.id),
     loadProfileCompletion(me, settings),
+    db()
+      .select()
+      .from(IdCard)
+      .where(and(eq(IdCard.user, me._id), eq(IdCard.status, "active")))
+      .limit(1)
+      .then((r) => r[0]),
   ]);
   const tenure = tenureLabel(me.joiningDate, today);
   const typeLabel = me.personType === "employee" ? "Employee" : me.personType === "trainee" ? "Trainee" : "Intern";
@@ -200,6 +209,28 @@ export default async function ProfilePage() {
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
+          <Card id="id-card" className="scroll-mt-20">
+            <CardHeader
+              title="My ID card"
+              subtitle={idCard ? `Issued ${fmtDate(idCard.issuedAt)}` : undefined}
+              action={
+                idCard ? (
+                  <a href={`/api/id-card/${idCard.token}?download=1`} className={buttonClass("secondary", "sm")}>
+                    <Download className="size-4" aria-hidden /> PDF
+                  </a>
+                ) : undefined
+              }
+            />
+            <CardBody>
+              {idCard ? (
+                <a href={`/api/id-card/${idCard.token}`} target="_blank" rel="noopener" aria-label="Open my ID card (PDF)" className="block">
+                  <IdCardPair view={cardView({ ...idCard, photo: idCard.photo ?? publicPhoto(me.photo) }, settings)} />
+                </a>
+              ) : (
+                <p className="text-[13px] text-muted">HR hasn&apos;t issued your ID card yet.</p>
+              )}
+            </CardBody>
+          </Card>
           <ProfileCompletionCard
             completion={completion}
             subtitle={`${completion.done} of ${completion.total} items on file. HR fills in the employment details.`}
