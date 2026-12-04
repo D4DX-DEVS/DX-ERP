@@ -148,6 +148,13 @@
       "when": 1796382186706,
       "tag": "0020_id_card_photo_fit",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1796388676102,
+      "tag": "0021_reports_to_self",
+      "breakpoints": true
     }
   ]
 }

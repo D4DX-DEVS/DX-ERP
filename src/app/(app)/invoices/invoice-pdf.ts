@@ -5,8 +5,9 @@ import { db } from "@/lib/db";
 import { Client, Contract, Project, type IInvoice } from "@/lib/models";
 import { getSettings } from "@/lib/settings";
 import { fmtDate } from "@/lib/time";
-import { createDoc, finalize, heading, paragraph, pdfAmount, pdfMoney, PDF_COLORS, table } from "@/lib/pdf/base";
+import { createDoc, finalize, heading, paragraph, pdfAmount, pdfMoney, PDF_COLORS, pdfText, table } from "@/lib/pdf/base";
 import { addressLines, boxPair, ensureSpace, loadSignImages, signatureBlock, wordsAndTotals, type BoxRow } from "@/lib/pdf/boxes";
+import { richParagraphs } from "@/lib/pdf/rich-text";
 import { rupeesInWords } from "@/lib/payroll/words";
 import { billingInfo } from "./billing-info";
 import { computeTotals } from "./totals";
@@ -97,13 +98,15 @@ export async function invoicePdf(inv: IInvoice, { showContract }: { showContract
   doc.setTextColor(...PDF_COLORS.muted);
   doc.text("All amounts in Indian Rupees (Rs.)", rightX, y - 1.5, { align: "right" });
   const stack = (values: string[]) => (values.length ? values.join("\n") : "-");
+  const detailLines = new Map<number, { lines: string[]; offset: number }>();
   y =
     table(b, {
       startY: y,
       head: [["Sl. No.", "Description", "Unit Price", "Qty", "Net Amount", "Tax Rate", "Tax Type", "Tax Amount", "Total Amount"]],
       body: totals.items.map((i, idx) => [
         String(idx + 1),
-        i.description,
+        // The optional description goes on the lines under the item; it is drawn muted in `didDrawCell`.
+        i.details ? `${i.description}\n${i.details}` : i.description,
         pdfAmount(i.rate),
         String(i.quantity),
         pdfAmount(i.amount),
@@ -136,6 +139,30 @@ export async function invoicePdf(inv: IInvoice, { showContract }: { showContract
         8: { halign: "right", cellWidth: 24 },
       },
       showFoot: "lastPage",
+      // A line with a description stays on one page, so its item and description lines can be told apart below.
+      rowPageBreak: "avoid",
+      willDrawCell: (data) => {
+        const details = data.section === "body" && data.column.index === 1 ? totals.items[data.row.index]?.details : undefined;
+        if (!details) return;
+        // The same wrapping autotable used for the whole cell, applied to the item alone, gives the number of item lines.
+        const k = doc.internal.scaleFactor;
+        const itemLines = doc.splitTextToSize(pdfText(totals.items[data.row.index].description), data.cell.width - data.cell.padding("horizontal") + 1 / k, {
+          fontSize: data.cell.styles.fontSize,
+        }) as string[];
+        detailLines.set(data.row.index, { lines: data.cell.text.slice(itemLines.length), offset: itemLines.length });
+        data.cell.text = data.cell.text.slice(0, itemLines.length);
+      },
+      didDrawCell: (data) => {
+        const d = data.section === "body" && data.column.index === 1 ? detailLines.get(data.row.index) : undefined;
+        if (!d || d.lines.length === 0) return;
+        // Mirrors autotable's own text placement (top-aligned, left), continuing below the item lines.
+        const k = doc.internal.scaleFactor;
+        const size = data.cell.styles.fontSize / k;
+        const lineH = size * doc.getLineHeightFactor();
+        const pos = data.cell.getTextPos();
+        doc.setTextColor(...PDF_COLORS.muted);
+        doc.text(d.lines, pos.x, pos.y + size * (2 - 1.15) + d.offset * lineH);
+      },
     }) + 6;
 
   // --- amount in words / totals ------------------------------------------------------------------------
@@ -165,7 +192,7 @@ export async function invoicePdf(inv: IInvoice, { showContract }: { showContract
   // --- notes, terms ---------------------------------------------------------------------------------------
   if (inv.notes) {
     y = heading(b, "Notes", ensureSpace(b, y, 12));
-    y = paragraph(b, inv.notes, y, { size: 8.5, color: PDF_COLORS.muted });
+    y = richParagraphs(b, inv.notes, y, { size: 8.5, color: PDF_COLORS.muted });
   }
   if (inv.terms) {
     y = heading(b, "Terms & conditions", ensureSpace(b, y + 2, 12));

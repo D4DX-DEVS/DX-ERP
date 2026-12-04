@@ -60,6 +60,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       designation: User.designation,
       joiningDate: User.joiningDate,
       reportingManager: User.reportingManager,
+      reportsToSelf: User.reportsToSelf,
       internship: User.internship,
     })
     .from(User)

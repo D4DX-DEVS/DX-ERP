@@ -31,6 +31,7 @@ export async function ProfileCompletionNudge({ userId }: { userId: string }) {
       designation: User.designation,
       joiningDate: User.joiningDate,
       reportingManager: User.reportingManager,
+      reportsToSelf: User.reportsToSelf,
       internship: User.internship,
     })
     .from(User)

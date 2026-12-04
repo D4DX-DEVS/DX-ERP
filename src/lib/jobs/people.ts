@@ -303,6 +303,7 @@ async function profileIncomplete(): Promise<string> {
         designation: User.designation,
         joiningDate: User.joiningDate,
         reportingManager: User.reportingManager,
+        reportsToSelf: User.reportsToSelf,
         internship: User.internship,
       })
       .from(User)

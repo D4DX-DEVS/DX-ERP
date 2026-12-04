@@ -270,6 +270,7 @@ const completionColumns = {
   designation: User.designation,
   joiningDate: User.joiningDate,
   reportingManager: User.reportingManager,
+  reportsToSelf: User.reportsToSelf,
   internship: User.internship,
 };
 

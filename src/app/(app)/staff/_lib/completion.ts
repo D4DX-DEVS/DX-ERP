@@ -43,6 +43,8 @@ export interface CompletionFacts {
     designation?: string | null;
     joiningDate?: string | null;
     reportingManager?: string | null;
+    /** Heads of a reporting line are their own reporting manager. */
+    reportsToSelf?: boolean | null;
     internship?: { startDate?: string; mentor?: string | null; stipend?: { eligible: boolean } } | null;
   };
   /** Categories of the person's current documents (flat document list). */
@@ -86,7 +88,9 @@ export function profileCompletion(facts: CompletionFacts, categories: DocumentCa
         { label: "Department", done: has(p.department) },
         { label: "Designation", done: has(p.designation) },
         { label: "Joining date", done: has(p.joiningDate) || has(p.internship?.startDate) },
-        internLike ? { label: "Mentor or reporting manager", done: has(p.internship?.mentor) || has(p.reportingManager) } : { label: "Reporting manager", done: has(p.reportingManager) },
+        internLike
+          ? { label: "Mentor or reporting manager", done: has(p.internship?.mentor) || has(p.reportingManager) || Boolean(p.reportsToSelf) }
+          : { label: "Reporting manager", done: has(p.reportingManager) || Boolean(p.reportsToSelf) },
       ],
     },
     {

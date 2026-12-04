@@ -64,7 +64,7 @@ export const ONBOARDING_STEPS: { key: string; label: string; hint: string }[] = 
   { key: "record_created", label: "Record created", hint: "Basic details captured" },
   { key: "dept_role", label: "Department & role assigned", hint: "Department and designation set" },
   { key: "documents", label: "Documents collected", hint: "All required documents on file" },
-  { key: "manager", label: "Reporting manager assigned", hint: "Manager or mentor linked" },
+  { key: "manager", label: "Reporting manager assigned", hint: "Manager or mentor linked, or reports to self" },
   { key: "access", label: "Login access activated", hint: "Can sign in with Google" },
   { key: "first_login", label: "First sign-in", hint: "Marked automatically" },
 ];

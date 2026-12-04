@@ -42,7 +42,7 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ id
     clientGstin: inv.clientGstin ?? (inv.billingSnapshot ? inv.billingSnapshot.gstin : options.clients.find((c) => c.id === inv.client)?.gstin) ?? "",
     notes: inv.notes ?? "",
     terms: inv.terms ?? "",
-    items: inv.items.map((i) => ({ description: i.description, quantity: String(i.quantity), rate: String(i.rate), taxes: taxPartsOf(i) })),
+    items: inv.items.map((i) => ({ description: i.description, details: i.details ?? "", quantity: String(i.quantity), rate: String(i.rate), taxes: taxPartsOf(i) })),
   };
   const label = inv.invoiceNo ?? inv.draftNo;
 

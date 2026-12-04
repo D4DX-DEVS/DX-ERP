@@ -61,6 +61,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
         department: User.department,
         designation: User.designation,
         reportingManager: User.reportingManager,
+        reportsToSelf: User.reportsToSelf,
         joiningDate: User.joiningDate,
         contractStart: User.contractStart,
         contractEnd: User.contractEnd,
@@ -287,7 +288,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
                   <Td>
                     <Tag tone={statusTone("personType", r.personType)}>{r.personType === "employee" ? "Employee" : r.personType === "trainee" ? "Trainee" : "Intern"}</Tag>
                   </Td>
-                  <Td className="text-ink-2">{r.reportingManager ? (managers.get(r.reportingManager) ?? "—") : "—"}</Td>
+                  <Td className="text-ink-2">{r.reportsToSelf ? "Self" : r.reportingManager ? (managers.get(r.reportingManager) ?? "—") : "—"}</Td>
                   <Td className="whitespace-nowrap text-ink-2">
                     {fmtDate(r.joiningDate)}
                     {contract && (

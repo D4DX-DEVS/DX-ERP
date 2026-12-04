@@ -8,7 +8,7 @@ import { Alert } from "@/components/ui/page";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ActionForm, Field, FormActions, FormGrid, SubmitButton } from "@/components/ui/form";
-import { Input, Select, Textarea } from "@/components/ui/input";
+import { Checkbox, Input, Select, Textarea } from "@/components/ui/input";
 import { Menu } from "@/components/ui/menu";
 import { PeoplePicker, type PickerOption } from "@/components/ui/people-picker";
 import { EditIconButton } from "./section-edit";
@@ -29,6 +29,8 @@ export interface LifecycleProps {
   currentDesignation?: string;
   currentDepartment?: string;
   currentManager?: string;
+  /** The person is their own reporting manager (heads a reporting line). */
+  reportsToSelf: boolean;
   designations: { id: string; name: string }[];
   departments: { id: string; name: string }[];
   people: PickerOption[];
@@ -46,6 +48,28 @@ function DateAndNote({ today, label = "Effective date" }: { today: string; label
         <Input id="note" name="note" maxLength={500} placeholder="Optional" />
       </Field>
     </FormGrid>
+  );
+}
+
+/** New reporting manager, or "Reports to self" for the head of a reporting line (team lead, manager). */
+function ManagerForm({ p, onClose }: { p: LifecycleProps; onClose: () => void }) {
+  const [self, setSelf] = useState(p.reportsToSelf);
+  return (
+    <ActionForm action={changeManager} values={{ userId: p.userId }} successMessage="Reporting manager updated" onSuccess={onClose}>
+      <Field
+        label="New reporting manager"
+        name="reportingManager"
+        hint={self ? "Heads their own reporting line, so no reporting manager is needed. Leave requests go to HR." : "Leave empty to remove the manager"}
+      >
+        <div className="flex flex-col gap-2.5">
+          {/* Re-mounted when toggled so a person picked before ticking "Reports to self" is cleared. */}
+          <PeoplePicker key={self ? "self" : "manager"} name="reportingManager" options={p.people.filter((o) => o.id !== p.userId)} placeholder={self ? "Reports to self" : "Select reporting manager"} disabled={self} />
+          <Checkbox name="reportsToSelf" label="Reports to self (team lead, manager or head of a team)" checked={self} onChange={(e) => setSelf(e.target.checked)} />
+        </div>
+      </Field>
+      <DateAndNote today={p.today} />
+      <Footer onClose={onClose} label="Save" />
+    </ActionForm>
   );
 }
 
@@ -214,14 +238,13 @@ function LifecycleDialogs({ kind, onClose: close, ...p }: LifecycleProps & { kin
         </ActionForm>
       </Dialog>
 
-      <Dialog open={kind === "manager"} onOpenChange={(o) => !o && close()} title="Change reporting manager" description={p.currentManager ? `Current: ${p.currentManager}` : "No manager assigned"}>
-        <ActionForm action={changeManager} values={{ userId: p.userId }} successMessage="Reporting manager updated" onSuccess={close}>
-          <Field label="New reporting manager" name="reportingManager" hint="Leave empty to remove the manager">
-            <PeoplePicker name="reportingManager" options={p.people.filter((o) => o.id !== p.userId)} placeholder="Select reporting manager" />
-          </Field>
-          <DateAndNote today={p.today} />
-          <Footer onClose={close} label="Save" />
-        </ActionForm>
+      <Dialog
+        open={kind === "manager"}
+        onOpenChange={(o) => !o && close()}
+        title="Change reporting manager"
+        description={p.currentManager ? `Current: ${p.currentManager}` : p.reportsToSelf ? "Current: reports to self" : "No manager assigned"}
+      >
+        {kind === "manager" && <ManagerForm p={p} onClose={close} />}
       </Dialog>
 
       <Dialog open={kind === "status"} onOpenChange={(o) => !o && close()} title="Change employment status" description="Resigned and terminated are set through “Complete exit”; notice periods through “Record resignation”.">

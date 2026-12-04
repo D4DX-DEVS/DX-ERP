@@ -14,6 +14,8 @@ import type { InvoiceStatus } from "@/lib/models/finance";
  */
 export interface ItemInput {
   description: string;
+  /** Optional longer description printed under the item. */
+  details?: string;
   quantity: number;
   rate: number;
   /** Taxes ticked on the line; none = no tax. */

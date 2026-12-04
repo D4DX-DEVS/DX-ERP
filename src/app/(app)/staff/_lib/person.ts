@@ -136,6 +136,7 @@ export async function autoCompleteSteps(userId: Id): Promise<void> {
       department: User.department,
       designation: User.designation,
       reportingManager: User.reportingManager,
+      reportsToSelf: User.reportsToSelf,
       internship: User.internship,
       accountActive: User.accountActive,
       onboarding: User.onboarding,
@@ -149,7 +150,7 @@ export async function autoCompleteSteps(userId: Id): Promise<void> {
   const done = new Set(steps.filter((s) => s.done).map((s) => s.key));
   const ready: string[] = [];
   if (u.department && u.designation) ready.push("dept_role");
-  if (u.reportingManager || u.internship?.mentor) ready.push("manager");
+  if (u.reportingManager || u.reportsToSelf || u.internship?.mentor) ready.push("manager");
   if (u.accountActive) ready.push("access");
 
   const settings = await getSettings();
@@ -248,6 +249,7 @@ export const createPersonSchema = z.object({
   appraisalDate: zs.optDate(),
   documentUploadOpen: zs.bool(),
   reportingManager: zs.optId(),
+  reportsToSelf: zs.bool(),
   team: zs.optText(80),
   internStartDate: zs.optDate(),
   internEndDate: zs.optDate(),
@@ -286,6 +288,8 @@ export interface NewPerson {
   appraisalDate?: string;
   documentUploadOpen?: boolean;
   reportingManager?: string;
+  /** Head of a reporting line: their own reporting manager (any `reportingManager` is ignored). */
+  reportsToSelf?: boolean;
   team?: string;
   internship?: {
     startDate?: string;
@@ -365,6 +369,7 @@ function buildPersonRow(actor: CurrentUser, p: NewPerson, employeeId: string, em
     status: "active",
     accountActive: p.accountActive,
     reportingManager: p.reportingManager,
+    reportsToSelf: Boolean(p.reportsToSelf),
     team: p.team,
     dob: p.dob,
     gender: p.gender,
@@ -376,7 +381,7 @@ function buildPersonRow(actor: CurrentUser, p: NewPerson, employeeId: string, em
       const done =
         s.key === "record_created" ||
         (s.key === "dept_role" && Boolean(p.department && p.designation)) ||
-        (s.key === "manager" && Boolean(p.reportingManager || mentorId)) ||
+        (s.key === "manager" && Boolean(p.reportingManager || p.reportsToSelf || mentorId)) ||
         (s.key === "access" && p.accountActive);
       return { key: s.key, label: s.label, done: done && s.key !== AUTO_ONBOARDING_KEY, doneAt: done ? now : undefined, doneBy: done ? actor._id : undefined };
     }),
@@ -393,7 +398,9 @@ function buildPersonRow(actor: CurrentUser, p: NewPerson, employeeId: string, em
 }
 
 /** Validates references, generates the ID and creates the person with checklist + joined event. */
-export async function createPersonRecord(actor: CurrentUser, p: NewPerson): Promise<{ id: string; employeeId: string; name: string }> {
+export async function createPersonRecord(actor: CurrentUser, input: NewPerson): Promise<{ id: string; employeeId: string; name: string }> {
+  // Someone who is their own reporting manager has no other one.
+  const p = input.reportsToSelf ? { ...input, reportingManager: undefined } : input;
   const email = p.email.trim().toLowerCase();
   const adminEmail = superAdminEmail();
   if (adminEmail && email === adminEmail) {

@@ -57,6 +57,7 @@ export default async function ProfilePage() {
       status: User.status,
       accountActive: User.accountActive,
       reportingManager: User.reportingManager,
+      reportsToSelf: User.reportsToSelf,
       team: User.team,
       dob: User.dob,
       gender: User.gender,
@@ -255,7 +256,7 @@ export default async function ProfilePage() {
                       ]
                     : []),
                   { label: "Team", value: me.team || "—" },
-                  { label: "Reports to", value: manager ? <PersonCell name={manager.name} sub={manager.employeeId} photo={manager.photo} /> : "—" },
+                  { label: "Reports to", value: manager ? <PersonCell name={manager.name} sub={manager.employeeId} photo={manager.photo} /> : me.reportsToSelf ? "Self" : "—" },
                   ...(internLike
                     ? [
                         { label: "Mentor", value: mentor ? <PersonCell name={mentor.name} sub={mentor.employeeId} photo={mentor.photo} /> : "—" },

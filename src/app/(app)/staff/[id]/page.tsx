@@ -135,6 +135,7 @@ export default async function StaffProfilePage({ params, searchParams }: { param
       currentDesignation: designation?.name,
       currentDepartment: department?.name,
       currentManager: manager?.name,
+      reportsToSelf: person.reportsToSelf,
       designations: designations.map((d) => ({ id: d._id, name: d.name })),
       departments: departments.map((d) => ({ id: d._id, name: d.name })),
       people,
@@ -186,6 +187,7 @@ export default async function StaffProfilePage({ params, searchParams }: { param
                   </Link>
                 </span>
               )}
+              {!manager && person.reportsToSelf && <span>Reports to self</span>}
               {person.joiningDate && (
                 <span>
                   Joined {fmtDate(person.joiningDate)}

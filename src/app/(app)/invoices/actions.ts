@@ -19,9 +19,11 @@ import { balanceOf, computeTotals, CUSTOM_TERM, gstComboError, INVOICE_PAYMENT_M
 import { canSeeClient } from "@/app/(app)/crm/_lib/access";
 import { invoicePdf } from "./invoice-pdf";
 import { withNextNumber } from "./numbering";
+import { RICH_TEXT_MAX, sanitizeRichText } from "@/lib/rich-text";
 
 const itemSchema = z.object({
-  description: zs.text("Description", 500),
+  description: zs.text("Item", 500),
+  details: zs.optText(1000),
   quantity: zs.num("Quantity", { min: 0.01 }),
   rate: zs.num("Rate", { min: 0 }),
   taxes: z
@@ -52,7 +54,8 @@ const draftSchema = z.object({
   discount: zs.optNum({ min: 0 }),
   placeOfSupply: zs.optText(100),
   clientGstin: z.preprocess((v) => (typeof v === "string" && v.trim() ? v.trim().toUpperCase() : undefined), z.string().regex(GSTIN, "Enter a valid 15-character GSTIN").optional()),
-  notes: zs.optText(2000),
+  // Rich text from the editor, cleaned to the allowed HTML before it is stored.
+  notes: z.preprocess((v) => (typeof v === "string" ? sanitizeRichText(v) : v), z.string().max(RICH_TEXT_MAX, "Notes are too long").optional()),
   terms: zs.optText(4000),
   items: z.array(itemSchema).min(1, "Add at least one line item").max(100, "Too many line items"),
 });
@@ -186,7 +189,7 @@ export async function saveInvoice(input: Record<string, unknown>): Promise<Actio
       issueDate: data.issueDate,
       dueDate,
       paymentTermDays,
-      items: totals.items.map((i) => ({ description: i.description, quantity: i.quantity, rate: i.rate, taxRate: i.taxRate, taxes: i.taxes, amount: i.amount })),
+      items: totals.items.map((i) => ({ description: i.description, ...(i.details ? { details: i.details } : {}), quantity: i.quantity, rate: i.rate, taxRate: i.taxRate, taxes: i.taxes, amount: i.amount })),
       subtotal: totals.subtotal,
       discount: totals.discount,
       taxTotal: totals.taxTotal,

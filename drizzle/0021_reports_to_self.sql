@@ -1,0 +1,1 @@
+ALTER TABLE `users` ADD `reportsToSelf` integer DEFAULT false NOT NULL;

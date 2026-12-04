@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ActionForm, Field, FormActions, FormGrid, FormSection, SubmitButton } from "@/components/ui/form";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
-import { Input, Select, Switch } from "@/components/ui/input";
+import { Checkbox, Input, Select, Switch } from "@/components/ui/input";
 import { PeoplePicker, type PickerOption } from "@/components/ui/people-picker";
 import { cn } from "@/lib/cn";
 import { createPerson } from "../actions";
@@ -34,6 +34,7 @@ export function NewPersonForm({ today, defaultType, roles, departments, designat
   const [employmentType, setEmploymentType] = useState(DEFAULT_EMPLOYMENT_TYPE[defaultType]);
   const [department, setDepartment] = useState("");
   const [stipend, setStipend] = useState(false);
+  const [reportsToSelf, setReportsToSelf] = useState(false);
   const [joiningDate, setJoiningDate] = useState(today);
   const internLike = personType !== "employee";
   const shownDesignations = designations.filter((d) => !department || !d.department || d.department === department);
@@ -159,8 +160,17 @@ export function NewPersonForm({ today, defaultType, roles, departments, designat
                 <Field label="First appraisal due" name="appraisalDate" hint="Optional. HR is reminded a week before.">
                   <Input id="appraisalDate" name="appraisalDate" type="date" min={joiningDate} />
                 </Field>
-                <Field label="Reporting manager" name="reportingManager" className="sm:col-span-2">
-                  <PeoplePicker name="reportingManager" options={people} placeholder="Select reporting manager" />
+                <Field
+                  label="Reporting manager"
+                  name="reportingManager"
+                  className="sm:col-span-2"
+                  hint={reportsToSelf ? "Heads their own reporting line, so no reporting manager is needed. Leave requests go to HR." : undefined}
+                >
+                  <div className="flex flex-col gap-2.5">
+                    {/* Re-mounted when toggled so a person picked before ticking "Reports to self" is cleared. */}
+                    <PeoplePicker key={reportsToSelf ? "self" : "manager"} name="reportingManager" options={people} placeholder={reportsToSelf ? "Reports to self" : "Select reporting manager"} disabled={reportsToSelf} />
+                    <Checkbox name="reportsToSelf" label="Reports to self (team lead, manager or head of a team)" checked={reportsToSelf} onChange={(e) => setReportsToSelf(e.target.checked)} />
+                  </div>
                 </Field>
               </FormGrid>
             </FormSection>

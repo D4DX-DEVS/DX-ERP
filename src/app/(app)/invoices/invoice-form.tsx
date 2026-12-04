@@ -10,9 +10,11 @@ import { Checkbox, Input, Select, Textarea } from "@/components/ui/input";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Alert } from "@/components/ui/page";
+import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { taxLabel, type TaxRate } from "@/lib/config-defaults";
 import { cn } from "@/lib/cn";
 import { inr } from "@/lib/format";
+import { richTextHtml } from "@/lib/rich-text";
 import { addDays, fmtDate } from "@/lib/time";
 import { saveInvoice } from "./actions";
 import type { BillingInfo } from "./billing-info";
@@ -62,11 +64,13 @@ export interface InvoiceFormInitial {
   clientGstin: string;
   notes: string;
   terms: string;
-  items: { description: string; quantity: string; rate: string; taxes: TaxRate[] }[];
+  items: { description: string; details?: string; quantity: string; rate: string; taxes: TaxRate[] }[];
 }
 
 interface Line {
   description: string;
+  /** Optional longer description printed under the item. */
+  details: string;
   quantity: string;
   rate: string;
   /** Labels of the ticked taxes, e.g. ["CGST 9%", "SGST 9%"]; empty = no tax. */
@@ -108,6 +112,7 @@ export function InvoiceForm({
   const [options] = useState(() => taxChoices(taxes, initial.items));
   const lineItem = (l: Line) => ({
     description: l.description,
+    details: l.details,
     quantity: Number(l.quantity) || 0,
     rate: Number(l.rate) || 0,
     taxes: options.filter((o) => l.taxes.includes(taxLabel(o))),
@@ -123,10 +128,10 @@ export function InvoiceForm({
   const [placeOfSupply, setPlaceOfSupply] = useState(initial.placeOfSupply);
   const [clientGstin, setClientGstin] = useState(initial.clientGstin);
   const [lines, setLines] = useState<Line[]>(() =>
-    initial.items.map((it) => ({ description: it.description, quantity: it.quantity, rate: it.rate, taxes: it.taxes.map(taxLabel) })),
+    initial.items.map((it) => ({ description: it.description, details: it.details ?? "", quantity: it.quantity, rate: it.rate, taxes: it.taxes.map(taxLabel) })),
   );
   // New lines start with the taxes of the last line.
-  const newLine = (patch: Partial<Line> = {}): Line => ({ description: "", quantity: "1", rate: "", taxes: lines[lines.length - 1]?.taxes ?? [], ...patch });
+  const newLine = (patch: Partial<Line> = {}): Line => ({ description: "", details: "", quantity: "1", rate: "", taxes: lines[lines.length - 1]?.taxes ?? [], ...patch });
 
   const clientProjects = projects.filter((p) => p.client === client);
   const clientContracts = (contracts ?? []).filter((c) => c.client === client);
@@ -289,7 +294,7 @@ export function InvoiceForm({
           <div className="grid gap-5 border-t border-line-soft pt-4 xl:grid-cols-[1fr_320px]">
             <div className="flex flex-col gap-4">
               <Field label="Notes" name="notes">
-                <Textarea id="notes" name="notes" defaultValue={initial.notes} rows={3} maxLength={2000} />
+                <RichTextEditor name="notes" label="Notes" defaultValue={richTextHtml(initial.notes)} />
               </Field>
               <Field label="Terms" name="terms">
                 <Textarea id="terms" name="terms" defaultValue={initial.terms} rows={3} maxLength={4000} />
@@ -465,7 +470,7 @@ function LineEditor({
     <div className="flex flex-col gap-3">
       {errors.items && <p className="text-xs font-medium text-danger">{errors.items}</p>}
       <div className="hidden grid-cols-[minmax(0,1fr)_76px_112px_200px_110px_36px] gap-2 px-1 text-xs font-semibold text-muted md:grid">
-        <span>Description</span>
+        <span>Item &amp; description</span>
         <span>Qty</span>
         <span>Rate (₹)</span>
         <span>Tax</span>
@@ -474,9 +479,20 @@ function LineEditor({
       </div>
       {lines.map((l, i) => (
         <div key={i} className="grid grid-cols-2 gap-2 rounded-xl border border-line-soft p-3 md:grid-cols-[minmax(0,1fr)_76px_112px_200px_110px_36px] md:items-start md:border-0 md:p-0">
-          <div className="col-span-2 md:col-span-1">
-            <Input aria-label={`Line ${i + 1} description`} placeholder="Description" value={l.description} onChange={(e) => onChange(i, { description: e.target.value })} maxLength={500} aria-invalid={Boolean(err(i, "description"))} />
-            {err(i, "description") && <p className="mt-1 text-xs font-medium text-danger">{err(i, "description")}</p>}
+          <div className="col-span-2 flex flex-col gap-1.5 md:col-span-1">
+            <Input aria-label={`Line ${i + 1} item`} placeholder="Item" value={l.description} onChange={(e) => onChange(i, { description: e.target.value })} maxLength={500} aria-invalid={Boolean(err(i, "description"))} />
+            {err(i, "description") && <p className="text-xs font-medium text-danger">{err(i, "description")}</p>}
+            <Textarea
+              aria-label={`Line ${i + 1} description`}
+              placeholder="Description (optional)"
+              value={l.details}
+              onChange={(e) => onChange(i, { details: e.target.value })}
+              rows={2}
+              maxLength={1000}
+              className="min-h-0 resize-y text-[13px]"
+              aria-invalid={Boolean(err(i, "details"))}
+            />
+            {err(i, "details") && <p className="text-xs font-medium text-danger">{err(i, "details")}</p>}
           </div>
           <div>
             <Input aria-label={`Line ${i + 1} quantity`} type="number" inputMode="decimal" min={0} step="0.01" value={l.quantity} onChange={(e) => onChange(i, { quantity: e.target.value })} aria-invalid={Boolean(err(i, "quantity"))} />

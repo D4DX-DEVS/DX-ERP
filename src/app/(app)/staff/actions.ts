@@ -67,6 +67,7 @@ export async function createPerson(input: Record<string, unknown>): Promise<Acti
       appraisalDate: data.appraisalDate,
       documentUploadOpen: data.documentUploadOpen,
       reportingManager: data.reportingManager,
+      reportsToSelf: data.reportsToSelf,
       team: data.team,
       internship: internLike
         ? {

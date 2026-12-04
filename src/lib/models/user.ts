@@ -184,6 +184,8 @@ export const User = sqliteTable(
     status: text().notNull().default("active"),
     accountActive: bool().notNull().default(false),
     reportingManager: ref(),
+    /** Heads of a reporting line (team leads, managers): they are their own reporting manager, so none is needed. */
+    reportsToSelf: bool().notNull().default(false),
     team: text(),
     dob: text(),
     /** "male" | "female" (the only values accepted). */

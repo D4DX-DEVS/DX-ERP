@@ -42,6 +42,7 @@ export async function GET(request: Request) {
       contractEnd: User.contractEnd,
       status: User.status,
       reportingManager: User.reportingManager,
+      reportsToSelf: User.reportsToSelf,
       accountActive: User.accountActive,
     })
     .from(User)
@@ -81,7 +82,7 @@ export async function GET(request: Request) {
       { header: "Contract start", value: (u) => fmtDate(u.contractStart), width: 13 },
       { header: "Contract end", value: (u) => (u.contractStart && !u.contractEnd ? "Open-ended" : fmtDate(u.contractEnd)), width: 13 },
       { header: "Status", value: (u) => optionLabel(settings.employmentStatuses, u.status), width: 14 },
-      { header: "Reports to", value: (u) => (u.reportingManager ? managers.get(u.reportingManager) : "") ?? "", width: 22 },
+      { header: "Reports to", value: (u) => (u.reportsToSelf ? "Self" : u.reportingManager ? managers.get(u.reportingManager) : "") ?? "", width: 22 },
       { header: "Login access", value: (u) => (u.accountActive ? "Enabled" : "Off"), width: 12 },
     ],
   });

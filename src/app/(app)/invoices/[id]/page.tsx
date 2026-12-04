@@ -22,6 +22,7 @@ import { billingInfo } from "../billing-info";
 import { computeTotals, effectiveStatus, lineTaxLabel } from "../totals";
 import { AdjustmentDialog, CancelInvoiceButton, DeleteInvoiceButton, IssueInvoiceButton, RecordPaymentDialog, RefundDialog } from "../invoice-actions";
 import { ShareInvoice } from "../share-invoice";
+import { richTextHtml } from "@/lib/rich-text";
 
 export const metadata = { title: "Invoice" };
 
@@ -260,7 +261,10 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
               <tbody>
                 {inv.items.map((i, idx) => (
                   <tr key={idx} className="border-b border-line-soft align-top">
-                    <td className="py-3 pr-2 break-words whitespace-pre-line">{i.description}</td>
+                    <td className="py-3 pr-2 break-words whitespace-pre-line">
+                      {i.description}
+                      {i.details && <div className="mt-0.5 text-xs leading-relaxed text-muted">{i.details}</div>}
+                    </td>
                     <td className="px-2 py-3 text-right tabular">{i.quantity}</td>
                     <td className="px-2 py-3 text-right tabular">{inr(i.rate, true)}</td>
                     <td className="px-2 py-3 text-right tabular">{lineTaxLabel(i) ?? "—"}</td>
@@ -308,7 +312,8 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
               {inv.notes && (
                 <div>
                   <div className="mb-1 text-[11px] font-semibold tracking-[0.08em] uppercase">Notes</div>
-                  <div className="whitespace-pre-line">{inv.notes}</div>
+                  {/* Cleaned to the editor's small HTML subset (see lib/rich-text) before it is shown. */}
+                  <div className="rich-text text-[13px] text-ink-2" dangerouslySetInnerHTML={{ __html: richTextHtml(inv.notes) }} />
                 </div>
               )}
               {inv.terms && (

@@ -274,7 +274,7 @@ export async function OverviewTab({
           <CardBody className="flex flex-col gap-4">
             <div>
               <div className="mb-1.5 text-xs font-medium text-muted">Reports to</div>
-              {manager ? <PersonCell name={manager.name} sub={manager.sub} photo={manager.photo} href={`/staff/${manager.id}`} /> : <p className="text-[13px] text-muted">No reporting manager assigned.</p>}
+              {manager ? <PersonCell name={manager.name} sub={manager.sub} photo={manager.photo} href={`/staff/${manager.id}`} /> : <p className="text-[13px] text-muted">{person.reportsToSelf ? "Self — heads their own reporting line, so no reporting manager is needed." : "No reporting manager assigned."}</p>}
             </div>
             <div>
               <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted">

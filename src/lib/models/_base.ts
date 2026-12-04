@@ -99,6 +99,8 @@ export interface Address {
 export interface LineItem {
   _id?: Id;
   description: string;
+  /** Invoices only: optional longer description printed under the item. */
+  details?: string;
   quantity: number;
   rate: number;
   taxRate: number;

@@ -63,6 +63,7 @@ const targetColumns = {
   designation: User.designation,
   department: User.department,
   reportingManager: User.reportingManager,
+  reportsToSelf: User.reportsToSelf,
   status: User.status,
   accountActive: User.accountActive,
   salary: User.salary,
@@ -186,16 +187,20 @@ export async function transferDepartment(input: Record<string, unknown>): Promis
 export async function changeManager(input: Record<string, unknown>): Promise<ActionResult<null>> {
   return runAction(async () => {
     const user = await actionPermission("staff.edit");
-    const data = parse(z.object({ userId: zs.id("Person"), reportingManager: zs.optId(), effectiveDate, note }), input);
+    const data = parse(z.object({ userId: zs.id("Person"), reportingManager: zs.optId(), reportsToSelf: zs.bool(), effectiveDate, note }), input);
     const target = await staffTarget(data.userId);
     if (target._id === user.id) throw new ActionError(OWN_RECORD);
     const current = target.reportingManager ?? undefined;
-    if (data.reportingManager === data.userId) throw new ActionError("A person can't report to themself.", { reportingManager: "Invalid" });
-    if ((data.reportingManager ?? undefined) === current) throw new ActionError("This is already the current reporting manager.", { reportingManager: "Already current" });
+    // The head of a reporting line (team lead, manager) is their own reporting manager and has no other one.
+    const self = data.reportsToSelf;
+    const wanted = self ? undefined : data.reportingManager;
+    if (wanted === data.userId) throw new ActionError("A person can't report to themself. Tick “Reports to self” instead.", { reportingManager: "Invalid" });
+    if (self && target.reportsToSelf && !current) throw new ActionError("This person already reports to self.", { reportingManager: "Already current" });
+    if (!self && !target.reportsToSelf && wanted === current) throw new ActionError("This is already the current reporting manager.", { reportingManager: "Already current" });
 
     let next: { name: string } | null = null;
-    if (data.reportingManager) {
-      const [manager] = await db().select({ name: User.name, personType: User.personType, status: User.status }).from(User).where(eq(User._id, data.reportingManager)).limit(1);
+    if (wanted) {
+      const [manager] = await db().select({ name: User.name, personType: User.personType, status: User.status }).from(User).where(eq(User._id, wanted)).limit(1);
       if (!manager || manager.personType === "admin" || EXITED.includes(manager.status)) {
         throw new ActionError("Choose an active staff member as reporting manager.", { reportingManager: "Not available" });
       }
@@ -203,27 +208,29 @@ export async function changeManager(input: Record<string, unknown>): Promise<Act
       // One read of the (id, manager) pairs instead of one query per level.
       const links = await db().select({ id: User._id, manager: User.reportingManager }).from(User).where(isNotNull(User.reportingManager));
       const managerOf = new Map(links.map((l) => [l.id, l.manager]));
-      let cursor: string | null | undefined = data.reportingManager;
+      let cursor: string | null | undefined = wanted;
       for (let depth = 0; cursor && depth < 50; depth++) {
         if (cursor === data.userId) throw new ActionError("That would create a reporting loop.", { reportingManager: "Creates a loop" });
         cursor = managerOf.get(cursor);
       }
       next = manager;
     }
-    const prevName = current ? await oneName(db().select({ name: User.name }).from(User).where(eq(User._id, current)).limit(1)) : undefined;
+    const prevName = current ? await oneName(db().select({ name: User.name }).from(User).where(eq(User._id, current)).limit(1)) : target.reportsToSelf ? "Self" : undefined;
     const prev = prevName ? { name: prevName } : undefined;
-    const summary = next ? `Reporting manager changed to ${next.name}` : "Reporting manager removed";
+    const nextName = self ? "Self" : next?.name;
+    const summary = self ? "Now reports to self" : next ? `Reporting manager changed to ${next.name}` : "Reporting manager removed";
     await db()
       .update(User)
       .set({
-        reportingManager: next ? (data.reportingManager ?? null) : null,
-        history: jsonPush(User.history, lifecycleEvent(user, { type: "manager_change", date: data.effectiveDate, summary, from: prev?.name, to: next?.name, note: data.note })),
+        reportingManager: next ? (wanted ?? null) : null,
+        reportsToSelf: self,
+        history: jsonPush(User.history, lifecycleEvent(user, { type: "manager_change", date: data.effectiveDate, summary, from: prev?.name, to: nextName, note: data.note })),
       })
       .where(eq(User._id, target._id));
     // Leave requests still waiting for the manager move with the person: to the new manager, or to HR when there is none.
     const movedLeave = await db()
       .update(LeaveRequest)
-      .set(next && data.reportingManager ? { manager: data.reportingManager } : { manager: null, status: "pending_hr" })
+      .set(next && wanted ? { manager: wanted } : { manager: null, status: "pending_hr" })
       .where(and(eq(LeaveRequest.user, target._id), eq(LeaveRequest.status, "pending_manager")))
       .returning({ id: LeaveRequest._id });
     await autoCompleteSteps(target._id);
@@ -233,16 +240,25 @@ export async function changeManager(input: Record<string, unknown>): Promise<Act
       entityId: target._id,
       ref: target.employeeId,
       summary: `${summary} — ${target.name}${movedLeave.length ? ` (${movedLeave.length} pending leave request${movedLeave.length === 1 ? "" : "s"} moved ${next ? `to ${next.name}` : "to HR"})` : ""}`,
-      changes: [{ field: "reportingManager", from: prev?.name, to: next?.name }],
+      changes: [{ field: "reportingManager", from: prev?.name, to: nextName }],
     });
     const type = target.personType === "employee" ? "system" : "internship";
-    await notify([target._id], { type: "system", title: "Your reporting manager changed", body: next ? `You now report to ${next.name}.` : "You no longer have a reporting manager assigned.", link: "/profile" }, [user._id]);
-    if (data.reportingManager) {
-      await notify([data.reportingManager], { type, title: `${target.name} now reports to you`, body: movedLeave.length ? `${movedLeave.length} leave request${movedLeave.length === 1 ? " is" : "s are"} waiting for your approval.` : undefined, link: movedLeave.length ? "/leave/approvals" : `/staff/${data.userId}` }, [user._id]);
+    await notify(
+      [target._id],
+      {
+        type: "system",
+        title: "Your reporting manager changed",
+        body: next ? `You now report to ${next.name}.` : self ? "You are now your own reporting manager; your leave requests go to HR." : "You no longer have a reporting manager assigned.",
+        link: "/profile",
+      },
+      [user._id],
+    );
+    if (wanted) {
+      await notify([wanted], { type, title: `${target.name} now reports to you`, body: movedLeave.length ? `${movedLeave.length} leave request${movedLeave.length === 1 ? " is" : "s are"} waiting for your approval.` : undefined, link: movedLeave.length ? "/leave/approvals" : `/staff/${data.userId}` }, [user._id]);
     } else if (movedLeave.length) {
-      await notifyPermission("leave.approve", { type: "leave", title: `Leave awaiting HR approval · ${target.name}`, body: `${target.name} no longer has a reporting manager, so ${movedLeave.length === 1 ? "their pending request" : `${movedLeave.length} pending requests`} moved to HR.`, link: "/leave/approvals", actionable: true }, [target._id, user._id]);
+      await notifyPermission("leave.approve", { type: "leave", title: `Leave awaiting HR approval · ${target.name}`, body: `${target.name} ${self ? "now reports to self" : "no longer has a reporting manager"}, so ${movedLeave.length === 1 ? "their pending request" : `${movedLeave.length} pending requests`} moved to HR.`, link: "/leave/approvals", actionable: true }, [target._id, user._id]);
     }
-    if (current) await notify([current], { type, title: `${target.name} no longer reports to you`, link: `/staff/${data.userId}` }, [user._id, data.reportingManager]);
+    if (current) await notify([current], { type, title: `${target.name} no longer reports to you`, link: `/staff/${data.userId}` }, [user._id, wanted]);
     return null;
   }, "Reporting manager updated");
 }

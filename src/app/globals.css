@@ -148,6 +148,72 @@
   }
 }
 
+/* Rich text (invoice notes): the editor and the saved HTML look the same. */
+@layer components {
+  .rich-text {
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+  .rich-text p {
+    margin: 0;
+    min-height: 1.55em;
+  }
+  .rich-text h1,
+  .rich-text h2,
+  .rich-text h3 {
+    color: var(--color-ink);
+    font-weight: 700;
+    line-height: 1.25;
+    margin: 0.6em 0 0.2em;
+  }
+  .rich-text h1 {
+    font-size: 1.75em;
+  }
+  .rich-text h2 {
+    font-size: 1.4em;
+  }
+  .rich-text h3 {
+    font-size: 1.15em;
+  }
+  .rich-text > :first-child {
+    margin-top: 0;
+  }
+  .rich-text ul,
+  .rich-text ol {
+    margin: 0;
+    padding-left: 1.5em;
+  }
+  .rich-text ul {
+    list-style: disc;
+  }
+  .rich-text ul ul {
+    list-style: circle;
+  }
+  .rich-text ul ul ul {
+    list-style: square;
+  }
+  .rich-text ol {
+    list-style: decimal;
+  }
+  .rich-text a {
+    color: var(--color-brand-600);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .rich-text hr {
+    border: 0;
+    border-top: 1px solid var(--color-line-strong);
+    margin: 0.6em 0;
+  }
+  .rich-text mark {
+    background: #fef08a;
+    color: inherit;
+  }
+  .rich-text .ProseMirror-selectednode {
+    outline: 2px solid var(--color-brand-500);
+  }
+}
+
 @utility tabular {
   font-variant-numeric: tabular-nums;
 }

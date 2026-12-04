@@ -61,7 +61,7 @@ export default async function NewInvoicePage({ searchParams }: { searchParams: P
       clientGstin: clone.clientGstin ?? options.clients.find((c) => c.id === clone.client)?.gstin ?? "",
       notes: clone.notes ?? "",
       terms: clone.terms ?? "",
-      items: clone.items.map((i) => ({ description: i.description, quantity: String(i.quantity), rate: String(i.rate), taxes: taxPartsOf(i) })),
+      items: clone.items.map((i) => ({ description: i.description, details: i.details ?? "", quantity: String(i.quantity), rate: String(i.rate), taxes: taxPartsOf(i) })),
     };
   } else {
     // Optional prefill from a project / milestone link: /invoices/new?project=…&milestone=…
