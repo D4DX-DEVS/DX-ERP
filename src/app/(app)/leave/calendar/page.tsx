@@ -3,7 +3,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState, PageBody, PageHeader } from "@/components/ui/page";
 import { requireUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
-import { workCalendar } from "@/lib/domain/calendar";
+import { calendarFor, policiesFor, workCalendar } from "@/lib/domain/calendar";
 import { LeaveRequest, LeaveType, User, type LeaveStatus } from "@/lib/models";
 import type { SearchParams } from "@/lib/query";
 import { getSettings } from "@/lib/settings";
@@ -80,6 +80,8 @@ export default async function LeaveCalendarPage({ searchParams }: { searchParams
     db().select({ _id: LeaveType._id, color: LeaveType.color }).from(LeaveType),
   ]);
   const colorOf = new Map(types.map((t) => [t._id, t.color && SAFE_COLOR.test(t.color) ? t.color : undefined]));
+  // Staff with a special policy take leave on their own working days.
+  const policies = await policiesFor([...new Set(requests.map((r) => r.user))]);
 
   const byUser = new Map<string, Map<string, Cell>>();
   for (const r of requests) {
@@ -87,7 +89,7 @@ export default async function LeaveCalendarPage({ searchParams }: { searchParams
     const end = r.endDate < to ? r.endDate : to;
     const key = r.user;
     const cells = byUser.get(key) ?? new Map<string, Cell>();
-    for (const d of leaveDaysIn(settings, cal, start, end)) {
+    for (const d of leaveDaysIn(settings, calendarFor(cal, settings, policies.get(key)), start, end)) {
       cells.set(d, { pending: r.status !== "approved", half: r.halfDay, session: r.halfDaySession ?? undefined, typeName: r.leaveTypeName ?? "Leave", color: colorOf.get(r.leaveType) });
     }
     byUser.set(key, cells);

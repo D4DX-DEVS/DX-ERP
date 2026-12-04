@@ -11,6 +11,8 @@ import { EmptyRow, TableWrap, THead, Td, Th, Tr } from "@/components/ui/table";
 import { isStaff, requireUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { codeViews } from "@/lib/domain/attendance-codes";
+import { policyOf } from "@/lib/domain/calendar";
+import { attendanceFor } from "@/lib/domain/staff-policy";
 import { leaveBalances, leaveYearOf } from "@/lib/domain/leave-balance";
 import { Attendance, AttendanceCorrection } from "@/lib/models";
 import type { SearchParams } from "@/lib/query";
@@ -63,7 +65,7 @@ export default async function MyAttendancePage({ searchParams }: { searchParams:
   const month = requested > thisMonth ? thisMonth : requested;
 
   const year = leaveYearOf(today, settings);
-  const [log, corrections, openDays, pendingForMe, balances] = await Promise.all([
+  const [log, corrections, openDays, pendingForMe, balances, policy] = await Promise.all([
     loadMonthLog(user._id, month, settings, today, now),
     db().select().from(AttendanceCorrection).where(eq(AttendanceCorrection.user, user._id)).orderBy(desc(AttendanceCorrection.createdAt)).limit(8),
     db()
@@ -81,6 +83,7 @@ export default async function MyAttendancePage({ searchParams }: { searchParams:
       .orderBy(desc(Attendance.date)),
     access.canDecide ? db().$count(AttendanceCorrection, and(eq(AttendanceCorrection.status, "pending"), decidableFilter(user, access))) : Promise.resolve(0),
     leaveBalances(user._id, user.personType, year, settings, today),
+    policyOf(user._id),
   ]);
 
   const { days, elapsed, stats } = log;
@@ -91,7 +94,8 @@ export default async function MyAttendancePage({ searchParams }: { searchParams:
     ...openDays.map((r) => r.date),
     ...(recByDate.get(today) && days.find((d) => d.date === today)?.cls.key === "missing_checkout" ? [today] : []),
   ].sort((x, y) => (x < y ? 1 : -1));
-  const a = settings.attendance;
+  // A special policy (own week and hours) is what applies to the person.
+  const a = attendanceFor(settings.attendance, policy);
   const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const saturdaysOff = a.workingDays.includes(6) ? a.saturdaysOff.map((n) => ["1st", "2nd", "3rd", "4th", "5th"][n - 1]).join(" & ") : "";
 
@@ -208,7 +212,8 @@ export default async function MyAttendancePage({ searchParams }: { searchParams:
           </Card>
 
           <section className="flex flex-col gap-1.5 rounded-[14px] bg-brand-50 px-[18px] py-4 text-[13px] text-brand-700">
-            <strong>Your policy</strong>
+            <strong>{policy ? "Your special policy" : "Your policy"}</strong>
+            {policy && <span>HR set your own working days, hours and leave{policy.note ? ` — ${policy.note}` : ""}.</span>}
             <span>
               Office hours {a.officeStart} – {a.officeEnd} · {a.workingDays.map((d) => dayNames[d]).join(", ")}
               {saturdaysOff && ` (${saturdaysOff} Saturday off)`}

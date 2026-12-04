@@ -11,6 +11,7 @@ import {
   Asset,
   Attendance,
   BankAccount,
+  CertificateRequest,
   Department,
   Designation,
   Education,
@@ -19,6 +20,7 @@ import {
   Movement,
   Notification,
   Payslip,
+  Resignation,
   Review,
   Role,
   Session,
@@ -31,7 +33,7 @@ import {
 import { notify, notifyPermission } from "@/lib/notify";
 import { inList, jsonHas, jsonPath, jsonPush } from "@/lib/sql";
 import { getSettings } from "@/lib/settings";
-import { addDays, fmtDate } from "@/lib/time";
+import { addDays, diffDays, fmtDate } from "@/lib/time";
 import { isObjectId, zs } from "@/lib/validation";
 import { adviseRotationForUser } from "@/lib/vault/service";
 import { AUTO_ONBOARDING_KEY, salaryTotals } from "../_lib/constants";
@@ -255,6 +257,9 @@ export async function changeStatus(input: Record<string, unknown>): Promise<Acti
     if (!option) throw new ActionError("Choose a valid status.", { status: "Invalid" });
     if (option.category === "exited") throw new ActionError("Use “Complete exit” to mark someone as resigned or terminated.", { status: "Use Complete exit" });
     if (option.category === "notice") throw new ActionError("Use “Record resignation” to start a notice period.", { status: "Use Record resignation" });
+    if (option.category === "inactive" && target.exit?.stage === "notice") {
+      throw new ActionError(`${target.name} is serving notice. Use “Complete exit” to close the employment, or choose an active status to withdraw the resignation.`, { status: "Use Complete exit" });
+    }
     if (target.status === option.key) throw new ActionError("This is already the current status.", { status: "Already current" });
     const prevLabel = settings.employmentStatuses.find((s) => s.key === target.status)?.label ?? target.status;
 
@@ -275,6 +280,13 @@ export async function changeStatus(input: Record<string, unknown>): Promise<Acti
       })
       .where(eq(User._id, target._id));
     if (option.category === "inactive") await revokeUserSessions(target._id, "status set to inactive");
+    // The accepted resignation behind a withdrawn notice period is kept, marked withdrawn.
+    if (reopened && target.exit?.stage === "notice" && target.exit.requestId) {
+      await db()
+        .update(Resignation)
+        .set({ status: "withdrawn", decisionNote: data.note ?? "Withdrawn — status changed back by HR" })
+        .where(and(eq(Resignation._id, target.exit.requestId), eq(Resignation.status, "accepted")));
+    }
     await audit(user, {
       action: "status",
       entity: "user",
@@ -291,7 +303,13 @@ export async function recordResignation(input: Record<string, unknown>): Promise
   return runAction(async () => {
     const user = await actionPermission("staff.edit");
     const data = parse(
-      z.object({ userId: zs.id("Person"), resignationDate: zs.date("Resignation date"), noticeDays: zs.num("Notice period", { min: 0, max: 365 }), reason: zs.optText(1000) }),
+      z.object({
+        userId: zs.id("Person"),
+        resignationDate: zs.date("Resignation date"),
+        noticeDays: zs.num("Notice period", { min: 0, max: 365 }),
+        lastWorkingDay: zs.optDate(),
+        reason: zs.optText(1000),
+      }),
       input,
     );
     const target = await staffTarget(data.userId);
@@ -300,9 +318,30 @@ export async function recordResignation(input: Record<string, unknown>): Promise
     if (target.exit?.stage === "completed" || EXITED.includes(target.status)) throw new ActionError("This person has already left.");
     const settings = await getSettings();
     const noticeStatus = settings.employmentStatuses.find((s) => s.category === "notice") ?? { key: "notice", label: "Notice period" };
-    const noticeDays = Math.round(data.noticeDays);
-    const lastWorkingDay = addDays(data.resignationDate, noticeDays);
+    // HR sets the notice in days or picks the last working day itself.
+    const lastWorkingDay = data.lastWorkingDay ?? addDays(data.resignationDate, Math.round(data.noticeDays));
+    const noticeDays = diffDays(data.resignationDate, lastWorkingDay);
+    if (noticeDays < 0) throw new ActionError("The last working day can't be before the resignation date.", { lastWorkingDay: "Before the resignation date" });
     const prevLabel = settings.employmentStatuses.find((s) => s.key === target.status)?.label ?? target.status;
+    // The person's own pending request becomes the accepted one; otherwise HR's record is kept as an accepted resignation.
+    const [pending] = await db()
+      .select({ _id: Resignation._id, reason: Resignation.reason })
+      .from(Resignation)
+      .where(and(eq(Resignation.user, target._id), eq(Resignation.status, "pending")))
+      .limit(1);
+    const decided = { status: "accepted" as const, noticeDays, lastWorkingDay, decidedBy: user._id, decidedByName: user.name, decidedAt: new Date() };
+    let requestId: string;
+    if (pending) {
+      requestId = pending._id;
+      await db().update(Resignation).set(decided).where(eq(Resignation._id, pending._id));
+    } else {
+      const [row] = await db()
+        .insert(Resignation)
+        .values({ user: target._id, reason: data.reason ?? "Recorded by HR", submittedOn: data.resignationDate, recordedBy: user._id, recordedByName: user.name, ...decided })
+        .returning({ _id: Resignation._id });
+      requestId = row._id;
+    }
+    const reason = data.reason ?? pending?.reason;
     await db()
       .update(User)
       .set({
@@ -313,17 +352,18 @@ export async function recordResignation(input: Record<string, unknown>): Promise
           resignationDate: data.resignationDate,
           noticeDays,
           lastWorkingDay,
-          ...(data.reason ? { reason: data.reason } : {}),
+          requestId,
+          ...(reason ? { reason } : {}),
         },
         history: jsonPush(
           User.history,
           lifecycleEvent(user, {
             type: "resignation",
             date: data.resignationDate,
-            summary: `Resignation recorded — last working day ${fmtDate(lastWorkingDay)}`,
+            summary: `Resignation recorded — ${noticeDays} days' notice, last working day ${fmtDate(lastWorkingDay)}`,
             from: prevLabel,
             to: noticeStatus.label,
-            note: data.reason,
+            note: reason,
           }),
         ),
       })
@@ -339,6 +379,7 @@ export async function recordResignation(input: Record<string, unknown>): Promise
     const body = `${target.name} (${target.employeeId}) — last working day ${fmtDate(lastWorkingDay)}.`;
     await notifyPermission("staff.edit", { type: "system", title: "Resignation recorded", body, link: `/staff/${data.userId}?tab=history`, actionable: true }, [user._id]);
     await notify([target.reportingManager], { type: "system", title: `${target.name} has resigned`, body, link: `/staff/${data.userId}` }, [user._id]);
+    await notify([target._id], { type: "system", title: "Your resignation is recorded", body: `Notice period ${noticeDays} days — last working day ${fmtDate(lastWorkingDay)}.`, link: "/profile#resignation" }, [user._id]);
     return null;
   }, "Resignation recorded");
 }
@@ -380,6 +421,40 @@ export async function completeExit(input: Record<string, unknown>): Promise<Acti
     await notify([target.reportingManager, target.internship?.mentor], { type: "system", title: `${target.name} has left`, body: `Exit completed (${option.label}).`, link: `/staff/${data.userId}` }, [user._id]);
     return null;
   }, "Exit completed — login access revoked");
+}
+
+/** Records an appraisal (staff.edit): the day it happened and when the next one is due. Pay changes go through Salary. */
+export async function recordAppraisal(input: Record<string, unknown>): Promise<ActionResult<null>> {
+  return runAction(async () => {
+    const user = await actionPermission("staff.edit");
+    const data = parse(z.object({ userId: zs.id("Person"), date: zs.date("Appraisal date"), nextDate: zs.optDate(), note }), input);
+    const target = await staffTarget(data.userId);
+    if (target._id === user.id) throw new ActionError(OWN_RECORD);
+    if (target.exit?.stage === "completed") throw new ActionError(`${target.name} has left.`);
+    if (data.nextDate && data.nextDate <= data.date) throw new ActionError("The next appraisal must be after this one.", { nextDate: "After the appraisal date" });
+    const summary = `Appraisal on ${fmtDate(data.date)}${data.nextDate ? ` — next due ${fmtDate(data.nextDate)}` : ""}`;
+    const [prev] = await db().select({ last: User.lastAppraisalDate, next: User.appraisalDate }).from(User).where(eq(User._id, target._id)).limit(1);
+    await db()
+      .update(User)
+      .set({
+        lastAppraisalDate: data.date,
+        appraisalDate: data.nextDate ?? null,
+        history: jsonPush(User.history, lifecycleEvent(user, { type: "appraisal", date: data.date, summary, note: data.note })),
+      })
+      .where(eq(User._id, target._id));
+    await audit(user, {
+      action: "update",
+      entity: "user",
+      entityId: target._id,
+      ref: target.employeeId,
+      summary: `${summary} — ${target.name}`,
+      changes: [
+        { field: "lastAppraisalDate", from: prev?.last, to: data.date },
+        { field: "appraisalDate", from: prev?.next, to: data.nextDate },
+      ],
+    });
+    return null;
+  }, "Appraisal recorded");
 }
 
 /* ------------------------------------------------------------------ */
@@ -722,7 +797,7 @@ export async function deletePerson(userId: string): Promise<ActionResult<null>> 
     await assertRoleCeiling(user, target);
 
     const id = target._id;
-    const [attendance, movements, tasks, timesheets, leave, payslips, assets] = await Promise.all([
+    const [attendance, movements, tasks, timesheets, leave, payslips, assets, resignations, certificates] = await Promise.all([
       db().$count(Attendance, eq(Attendance.user, id)),
       db().$count(Movement, eq(Movement.user, id)),
       db().$count(Task, or(jsonHas(Task.assignees, id), eq(Task.reporter, id))),
@@ -730,9 +805,11 @@ export async function deletePerson(userId: string): Promise<ActionResult<null>> 
       db().$count(LeaveRequest, eq(LeaveRequest.user, id)),
       db().$count(Payslip, eq(Payslip.user, id)),
       db().$count(Asset, eq(Asset.assignedTo, id)),
+      db().$count(Resignation, eq(Resignation.user, id)),
+      db().$count(CertificateRequest, eq(CertificateRequest.user, id)),
     ]);
-    const checks = [attendance, movements, tasks, timesheets, leave, payslips, assets];
-    const labels = ["attendance", "movements", "tasks", "timesheets", "leave", "payslips", "assigned assets"];
+    const checks = [attendance, movements, tasks, timesheets, leave, payslips, assets, resignations, certificates];
+    const labels = ["attendance", "movements", "tasks", "timesheets", "leave", "payslips", "assigned assets", "resignation", "certificate requests"];
     const linked = labels.filter((_, i) => checks[i]);
     if (linked.length > 0) {
       throw new ActionError(`${target.name} has linked records (${linked.join(", ")}). Set the status to Inactive instead of deleting.`);

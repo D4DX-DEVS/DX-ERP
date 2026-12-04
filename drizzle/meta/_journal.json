@@ -127,6 +127,13 @@
       "when": 1796111352357,
       "tag": "0017_bill_allocations",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1796367633754,
+      "tag": "0018_staff_lifecycle",
+      "breakpoints": true
     }
   ]
 }

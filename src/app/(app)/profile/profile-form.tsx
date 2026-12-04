@@ -11,7 +11,7 @@ export function ProfileForm({ defaults }: { defaults: PersonalDefaults }) {
       <CardHeader title="My details" subtitle="Contact, address and emergency contact. HR maintains the rest of your record." />
       <CardBody>
         <ActionForm action={updateMyProfile} successMessage="Profile saved" className="gap-6">
-          <PersonalFields defaults={defaults} />
+          <PersonalFields defaults={defaults} emergencyRequired />
           <FormActions className="border-t border-line-soft pt-4">
             <SubmitButton>Save changes</SubmitButton>
           </FormActions>

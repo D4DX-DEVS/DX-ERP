@@ -9,6 +9,7 @@ import { FileUpload, type UploadedFile } from "@/components/ui/file-upload";
 import { ActionForm, Field, FormActions, FormGrid, FormSection, SubmitButton } from "@/components/ui/form";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Alert } from "@/components/ui/page";
+import { PeoplePicker, type PickerOption } from "@/components/ui/people-picker";
 import { cn } from "@/lib/cn";
 import { statusLabel } from "@/lib/status";
 import { findDuplicateSerial, saveAsset } from "./actions";
@@ -44,6 +45,8 @@ export function AssetForm({
   companyCategories,
   departments,
   storageConfigured,
+  people,
+  today,
 }: {
   asset?: AssetFormValues;
   defaultKind?: AssetKindKey;
@@ -53,6 +56,9 @@ export function AssetForm({
   companyCategories?: string[];
   departments: { id: string; name: string }[];
   storageConfigured: boolean;
+  /** Current staff, for issuing a new asset straight away (create only). */
+  people?: PickerOption[];
+  today?: string;
 }) {
   const router = useRouter();
   const [duplicates, setDuplicates] = useState<{ id: string; assetNo: string; name: string }[]>([]);
@@ -145,6 +151,19 @@ export function AssetForm({
               </Field>
             </FormGrid>
           </FormSection>
+
+          {!asset && !company && people && (
+            <FormSection title="Issued to" description="Who uses this asset. Leave empty to keep it in stock and issue it later.">
+              <FormGrid>
+                <Field label="Staff member" name="issueTo">
+                  <PeoplePicker name="issueTo" options={people} placeholder="In stock (not issued)" />
+                </Field>
+                <Field label="Issue date" name="issueDate" hint="Used only when a staff member is chosen.">
+                  <Input id="issueDate" name="issueDate" type="date" defaultValue={today} max={today} />
+                </Field>
+              </FormGrid>
+            </FormSection>
+          )}
 
           <FormSection title="Purchase & warranty">
             <FormGrid>

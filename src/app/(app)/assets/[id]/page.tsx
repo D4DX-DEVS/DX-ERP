@@ -57,7 +57,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   return (
     <PageBody>
       <PageHeader
-        back={canViewAll ? (asset.kind === "company" ? { href: "/assets?kind=company", label: "Company assets" } : { href: "/assets", label: "Assets" }) : undefined}
+        back={canViewAll ? (asset.kind === "company" ? { href: "/assets?kind=company", label: "Company assets" } : { href: "/assets", label: "Assets" }) : { href: "/assets/mine", label: "My assets" }}
         overline={canViewAll ? undefined : "My equipment"}
         title={
           <span className="flex flex-wrap items-center gap-3">

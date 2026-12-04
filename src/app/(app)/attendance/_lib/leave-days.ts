@@ -24,6 +24,8 @@ export function buildLeaveDayMap(
   cal: WorkCalendar,
   from: string,
   to: string,
+  /** A person's own calendar (special policy: own weekly offs); defaults to `cal`. */
+  calOf?: (userId: string) => WorkCalendar,
 ): LeaveDayMap {
   const map: LeaveDayMap = new Map();
   for (const r of requests) {
@@ -32,7 +34,7 @@ export function buildLeaveDayMap(
     if (start > end) continue;
     const key = r.user;
     const perUser = map.get(key) ?? new Map<string, LeaveDayInfo>();
-    for (const day of leaveDaysIn(settings, cal, start, end)) {
+    for (const day of leaveDaysIn(settings, calOf?.(key) ?? cal, start, end)) {
       perUser.set(day, { half: r.halfDay, typeName: r.leaveTypeName ?? "Leave", endDate: r.endDate, requestId: r._id });
     }
     map.set(key, perUser);

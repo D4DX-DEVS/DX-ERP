@@ -2,7 +2,8 @@
 
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
-import { addDays, fmtDate } from "@/lib/time";
+import { addDays, diffDays, fmtDate } from "@/lib/time";
+import { addYears } from "../_lib/constants";
 import { Alert } from "@/components/ui/page";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -11,9 +12,10 @@ import { Input, Select, Textarea } from "@/components/ui/input";
 import { Menu } from "@/components/ui/menu";
 import { PeoplePicker, type PickerOption } from "@/components/ui/people-picker";
 import { EditIconButton } from "./section-edit";
-import { changeDesignation, changeManager, changeStatus, completeExit, recordResignation, transferDepartment } from "../[id]/actions";
+import { changeDesignation, changeManager, changeStatus, completeExit, recordAppraisal, recordResignation, transferDepartment } from "../[id]/actions";
+import { changeLastWorkingDay } from "../exits/actions";
 
-type Kind = "designation" | "department" | "manager" | "status" | "resign" | "exit";
+type Kind = "designation" | "department" | "manager" | "status" | "appraisal" | "resign" | "lwd" | "exit";
 
 export interface LifecycleProps {
   userId: string;
@@ -22,6 +24,8 @@ export interface LifecycleProps {
   status: string;
   exitStage: "none" | "notice" | "completed";
   lastWorkingDay?: string;
+  /** Next appraisal due. */
+  appraisalDate?: string;
   currentDesignation?: string;
   currentDepartment?: string;
   currentManager?: string;
@@ -96,12 +100,65 @@ export function LifecycleActions() {
         !left && { label: "Promotion / designation change", onSelect: () => open("designation") },
         !left && { label: "Department transfer", onSelect: () => open("department") },
         !left && { label: "Change reporting manager", onSelect: () => open("manager") },
+        !left && { label: "Record appraisal", onSelect: () => open("appraisal") },
         { label: exitStage === "none" ? "Change employment status" : "Change status / withdraw exit", onSelect: () => open("status") },
         "separator",
         exitStage === "none" && { label: "Record resignation", onSelect: () => open("resign") },
+        exitStage === "notice" && { label: "Change last working day", onSelect: () => open("lwd") },
         exitStage !== "completed" && { label: "Complete exit", onSelect: () => open("exit"), danger: true },
       ]}
     />
+  );
+}
+
+/** "Complete exit" button beside the notice-period banner; opens the same dialog as the Lifecycle action menu. */
+export function CompleteExitShortcut() {
+  const ctx = useContext(Ctx);
+  if (!ctx || ctx.exitStage !== "notice") return null;
+  return (
+    <Button size="sm" variant="danger-outline" className="shrink-0" onClick={() => ctx.open("exit")}>
+      Complete exit
+    </Button>
+  );
+}
+
+/**
+ * The "Complete exit" form: outcome (resigned / terminated), exit date (defaults to the last working day) and a
+ * clearance note. Shared by the profile's lifecycle dialogs and the Exits page.
+ */
+export function CompleteExitForm({
+  userId,
+  today,
+  lastWorkingDay,
+  statuses,
+  counts,
+  onClose,
+}: Pick<LifecycleProps, "userId" | "today" | "lastWorkingDay" | "statuses" | "counts"> & { onClose: () => void }) {
+  return (
+    <ActionForm action={completeExit} values={{ userId }} successMessage="Exit completed" onSuccess={onClose}>
+      <Notes counts={counts} />
+      <FormGrid>
+        <Field label="Outcome" name="status" required>
+          <Select id="status" name="status" defaultValue="">
+            <option value="">Select outcome</option>
+            {statuses
+              .filter((s) => s.category === "exited")
+              .map((s) => (
+                <option key={s.key} value={s.key}>
+                  {s.label}
+                </option>
+              ))}
+          </Select>
+        </Field>
+        <Field label="Exit date" name="exitDate" required hint={lastWorkingDay ? `Last working day recorded: ${fmtDate(lastWorkingDay)}` : undefined}>
+          <Input id="exitDate" name="exitDate" type="date" defaultValue={lastWorkingDay ?? today} />
+        </Field>
+      </FormGrid>
+      <Field label="Clearance note" name="clearanceNote" hint="Handover, assets returned, dues settled…">
+        <Textarea id="clearanceNote" name="clearanceNote" rows={3} maxLength={1000} />
+      </Field>
+      <Footer onClose={onClose} label="Complete exit" />
+    </ActionForm>
   );
 }
 
@@ -173,7 +230,8 @@ function LifecycleDialogs({ kind, onClose: close, ...p }: LifecycleProps & { kin
             <Select id="status" name="status" defaultValue="">
               <option value="">Select status</option>
               {p.statuses
-                .filter((s) => s.category !== "exited" && s.category !== "notice" && s.key !== p.status)
+                // While on notice the only way out is back to active (withdraw) or "Complete exit" — never Inactive.
+                .filter((s) => s.category !== "exited" && s.category !== "notice" && !(p.exitStage === "notice" && s.category === "inactive") && s.key !== p.status)
                 .map((s) => (
                   <option key={s.key} value={s.key}>
                     {s.label}
@@ -181,40 +239,56 @@ function LifecycleDialogs({ kind, onClose: close, ...p }: LifecycleProps & { kin
                 ))}
             </Select>
           </Field>
-          {p.exitStage === "notice" && <Alert tone="info">Choosing an active status withdraws the recorded resignation.</Alert>}
+          {p.exitStage === "notice" && <Alert tone="info">Choosing an active status withdraws the recorded resignation. To close the employment, use “Complete exit”.</Alert>}
           {p.exitStage === "completed" && <Alert tone="warning">Re-activating clears the exit. Login access stays off until someone with access rights enables it.</Alert>}
           <DateAndNote today={p.today} />
           <Footer onClose={close} label="Update status" />
         </ActionForm>
       </Dialog>
 
-      <ResignDialog open={kind === "resign"} onClose={close} {...p} />
-
-      <Dialog open={kind === "exit"} onOpenChange={(o) => !o && close()} title="Complete exit" description={`Closes ${p.name}'s employment and revokes login access.`}>
-        <ActionForm action={completeExit} values={{ userId: p.userId }} successMessage="Exit completed" onSuccess={close}>
-          <Notes counts={p.counts} />
+      <Dialog
+        open={kind === "appraisal"}
+        onOpenChange={(o) => !o && close()}
+        title="Record appraisal"
+        description={p.appraisalDate ? `Due ${fmtDate(p.appraisalDate)}. Record a pay change under Salary.` : "Record a pay change under Salary."}
+      >
+        <ActionForm action={recordAppraisal} values={{ userId: p.userId }} successMessage="Appraisal recorded" onSuccess={close}>
           <FormGrid>
-            <Field label="Outcome" name="status" required>
-              <Select id="status" name="status" defaultValue="">
-                <option value="">Select outcome</option>
-                {p.statuses
-                  .filter((s) => s.category === "exited")
-                  .map((s) => (
-                    <option key={s.key} value={s.key}>
-                      {s.label}
-                    </option>
-                  ))}
-              </Select>
+            <Field label="Appraisal date" name="date" required>
+              <Input id="date" name="date" type="date" defaultValue={p.today} max={p.today} />
             </Field>
-            <Field label="Exit date" name="exitDate" required hint={p.lastWorkingDay ? `Last working day recorded: ${fmtDate(p.lastWorkingDay)}` : undefined}>
-              <Input id="exitDate" name="exitDate" type="date" defaultValue={p.lastWorkingDay ?? p.today} />
+            <Field label="Next appraisal due" name="nextDate" hint="HR is reminded a week before">
+              <Input id="nextDate" name="nextDate" type="date" defaultValue={addYears(p.today, 1)} />
             </Field>
           </FormGrid>
-          <Field label="Clearance note" name="clearanceNote" hint="Handover, assets returned, dues settled…">
-            <Textarea id="clearanceNote" name="clearanceNote" rows={3} maxLength={1000} />
+          <Field label="Outcome / note" name="note">
+            <Textarea id="note" name="note" rows={3} maxLength={500} placeholder="Optional, e.g. rating, feedback summary" />
           </Field>
-          <Footer onClose={close} label="Complete exit" />
+          <Footer onClose={close} label="Record appraisal" />
         </ActionForm>
+      </Dialog>
+
+      <ResignDialog open={kind === "resign"} onClose={close} {...p} />
+
+      <Dialog
+        open={kind === "lwd"}
+        onOpenChange={(o) => !o && close()}
+        title="Change last working day"
+        description={p.lastWorkingDay ? `Current: ${fmtDate(p.lastWorkingDay)}. The notice period is recounted from the resignation date.` : undefined}
+      >
+        <ActionForm action={changeLastWorkingDay} values={{ userId: p.userId }} successMessage="Last working day updated" onSuccess={close}>
+          <Field label="New last working day" name="lastWorkingDay" required>
+            <Input id="lastWorkingDay" name="lastWorkingDay" type="date" defaultValue={p.lastWorkingDay ?? p.today} />
+          </Field>
+          <Field label="Note" name="note">
+            <Input id="note" name="note" maxLength={500} placeholder="Optional, e.g. notice period waived" />
+          </Field>
+          <Footer onClose={close} label="Save" />
+        </ActionForm>
+      </Dialog>
+
+      <Dialog open={kind === "exit"} onOpenChange={(o) => !o && close()} title="Complete exit" description={`Closes ${p.name}'s employment and revokes login access.`}>
+        <CompleteExitForm userId={p.userId} today={p.today} lastWorkingDay={p.lastWorkingDay} statuses={p.statuses} counts={p.counts} onClose={close} />
       </Dialog>
     </>
   );
@@ -233,26 +307,42 @@ function Notes({ counts }: { counts: LifecycleProps["counts"] }): ReactNode {
   );
 }
 
+const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
+
 function ResignDialog({ open, onClose, userId, today, name, counts }: LifecycleProps & { open: boolean; onClose: () => void }) {
   const [date, setDate] = useState(today);
   const [days, setDays] = useState("30");
-  const n = Number(days);
-  const last = /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(n) && n >= 0 ? addDays(date, Math.round(n)) : null;
+  const [last, setLast] = useState(addDays(today, 30));
+  // Notice days and the last working day move together: HR types either one.
+  const onDate = (v: string) => {
+    setDate(v);
+    const n = Number(days);
+    if (isDay(v) && Number.isFinite(n) && n >= 0) setLast(addDays(v, Math.round(n)));
+  };
+  const onDays = (v: string) => {
+    setDays(v);
+    const n = Number(v);
+    if (isDay(date) && v.trim() !== "" && Number.isFinite(n) && n >= 0) setLast(addDays(date, Math.round(n)));
+  };
+  const onLast = (v: string) => {
+    setLast(v);
+    if (isDay(v) && isDay(date) && diffDays(date, v) >= 0) setDays(String(diffDays(date, v)));
+  };
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()} title="Record resignation" description={`Starts ${name}'s notice period.`}>
       <ActionForm action={recordResignation} values={{ userId }} successMessage="Resignation recorded" onSuccess={onClose}>
         <Notes counts={counts} />
         <FormGrid>
           <Field label="Resignation date" name="resignationDate" required>
-            <Input id="resignationDate" name="resignationDate" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            <Input id="resignationDate" name="resignationDate" type="date" value={date} onChange={(e) => onDate(e.target.value)} />
           </Field>
-          <Field label="Notice period (days)" name="noticeDays" required>
-            <Input id="noticeDays" name="noticeDays" inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
+          <Field label="Notice period (days)" name="noticeDays" required hint="Default 30 days">
+            <Input id="noticeDays" name="noticeDays" inputMode="numeric" value={days} onChange={(e) => onDays(e.target.value)} />
+          </Field>
+          <Field label="Last working day" name="lastWorkingDay" required hint="Pick a day to set the notice period from it">
+            <Input id="lastWorkingDay" name="lastWorkingDay" type="date" value={last} min={isDay(date) ? date : undefined} onChange={(e) => onLast(e.target.value)} />
           </Field>
         </FormGrid>
-        <p className="text-[13px] text-ink-2">
-          Last working day: <strong>{last ? fmtDate(last) : "—"}</strong>
-        </p>
         <Field label="Reason" name="reason">
           <Textarea id="reason" name="reason" rows={3} maxLength={1000} placeholder="Optional" />
         </Field>

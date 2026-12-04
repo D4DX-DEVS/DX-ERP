@@ -19,9 +19,10 @@ const profileSchema = z.object({
   state: zs.optText(80),
   postalCode: zs.optText(20),
   country: zs.optText(80),
-  emergencyName: zs.optText(100),
-  emergencyRelation: zs.optText(50),
-  emergencyPhone: zs.optText(30),
+  // The emergency contact is mandatory for every staff member.
+  emergencyName: zs.text("Emergency contact name", 100),
+  emergencyRelation: zs.text("Relation", 50),
+  emergencyPhone: zs.text("Emergency contact phone", 30).refine((v) => v.replace(/\D/g, "").length >= 7, "Enter a valid phone number"),
 });
 
 /** Self-service update of contact, address and emergency contact (never role, salary or employment fields). */
@@ -30,6 +31,9 @@ export async function updateMyProfile(input: Record<string, unknown>): Promise<A
     const user = await actionUser();
     if (user.isSuperAdmin || user.personType === "admin") throw new ActionError("The super admin account has no personal profile to edit.");
     const data = parse(profileSchema, input);
+    if (data.phone && data.emergencyPhone.replace(/\D/g, "") === data.phone.replace(/\D/g, "")) {
+      throw new ActionError("The emergency contact must be someone else's number, not your own.", { emergencyPhone: "Same as your own phone" });
+    }
 
     // An empty field clears the value (`null`); the nested address / emergency contact objects are rebuilt from the form.
     const address: Address = { line1: data.addrLine1, line2: data.addrLine2, city: data.city, state: data.state, postalCode: data.postalCode, country: data.country };

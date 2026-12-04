@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { cn } from "@/lib/cn";
+import { fmtDate } from "@/lib/time";
 import { textOn, type CodeView } from "@/lib/domain/attendance-codes";
 import { MarkDialog, type DayCodeView, type MarkTarget } from "./code-mark";
 
@@ -29,6 +30,10 @@ export interface MusterRow {
   userId: string;
   name: string;
   designation?: string;
+  /** Last working day ("yyyy-MM-dd") of someone who resigned; days after it are blank. */
+  lastWorkingDay?: string;
+  /** Special policy summary (own weekly offs / hours): their own codes fill the same grid. */
+  special?: string;
   /** Leave balance left this leave year per balance column (absent = the type doesn't apply to the person). */
   balances: Record<string, number>;
   /** Same order as the month's days; null = before the person joined. */
@@ -81,7 +86,7 @@ export function MusterGrid({
     const view = key ? byKey.get(key) : undefined;
     const tip = [
       `${d.dow} ${d.day} · ${which === "first" ? "first" : "second"} half`,
-      view ? `${view.code} · ${view.label}` : cell ? "nothing recorded" : "before joining",
+      view ? `${view.code} · ${view.label}` : cell ? "nothing recorded" : r.lastWorkingDay && d.date > r.lastWorkingDay ? "after last working day" : "before joining",
       cell?.marked ? `marked${cell.byName ? ` by ${cell.byName}` : ""}` : view ? "automatic" : "",
       cell?.note,
     ]
@@ -199,9 +204,24 @@ export function MusterGrid({
                     {r.balances[b.key] === undefined ? <span className="text-subtle">—</span> : num(r.balances[b.key])}
                   </td>
                 ))}
-                <th scope="rowgroup" rowSpan={2} title={[r.name, r.designation].filter(Boolean).join(" · ")} className="sticky left-0 z-10 border border-line bg-white px-1.5 text-left font-normal group-hover:bg-brand-50">
-                  <span className="block truncate text-[clamp(9px,0.8cqw,12.5px)] leading-tight font-bold text-brand-700 uppercase">{r.name}</span>
+                <th
+                  scope="rowgroup"
+                  rowSpan={2}
+                  title={[r.name, r.designation, r.lastWorkingDay ? `Last working day ${fmtDate(r.lastWorkingDay)}` : "", r.special ? `Special policy: ${r.special}` : ""].filter(Boolean).join(" · ")}
+                  className="sticky left-0 z-10 border border-line bg-white px-1.5 text-left font-normal group-hover:bg-brand-50"
+                >
+                  <span className="flex min-w-0 items-center gap-1">
+                    <span className="truncate text-[clamp(9px,0.8cqw,12.5px)] leading-tight font-bold text-brand-700 uppercase">{r.name}</span>
+                    {r.special && (
+                      <span aria-label="Special policy" className="shrink-0 rounded-[3px] bg-[#7C3AED] px-0.5 text-[clamp(6px,0.55cqw,9px)] leading-tight font-bold text-white">
+                        SP
+                      </span>
+                    )}
+                  </span>
                   {r.designation && <span className="block truncate text-[clamp(7px,0.6cqw,10px)] leading-tight text-ink-2 uppercase">{r.designation}</span>}
+                  {r.lastWorkingDay && (
+                    <span className="block truncate text-[clamp(7px,0.6cqw,10px)] leading-tight font-bold text-danger uppercase">LWD {fmtDate(r.lastWorkingDay, "d MMM yyyy")}</span>
+                  )}
                 </th>
                 {days.map((_, i) => half(r, i, "first"))}
                 <td rowSpan={2} className={cn("border border-line bg-white px-0.5 text-center font-bold tabular", FLUID)}>

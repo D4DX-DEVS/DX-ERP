@@ -47,7 +47,7 @@ async function syncLeaveAttendance(
 ): Promise<void> {
   try {
     const settings = await getSettings();
-    const days = await leaveDayList(settings, req.startDate, req.endDate);
+    const days = await leaveDayList(settings, req.startDate, req.endDate, req.user);
     if (days.length === 0) return;
     // One batch per step (not one query per day): D1 limits the queries a request may run.
     if (mode === "apply") {
@@ -148,7 +148,7 @@ export async function applyLeave(input: Record<string, unknown>): Promise<Action
       if (!data.halfDaySession) throw new ActionError("Choose which half of the day.", { halfDaySession: "Required" });
     }
 
-    const list = await leaveDayList(settings, data.startDate, data.endDate);
+    const list = await leaveDayList(settings, data.startDate, data.endDate, user._id);
     const days = data.halfDay ? (list.length ? 0.5 : 0) : list.length;
     if (days === 0) throw new ActionError("The selected dates have no working days. Weekends and holidays aren't counted.", { startDate: "No working days in this range" });
 

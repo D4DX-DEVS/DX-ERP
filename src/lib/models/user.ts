@@ -27,8 +27,13 @@ export type LifecycleType =
   | "stipend_revision"
   | "status_change"
   | "access_change"
+  | "employment_type_change"
+  | "contract_change"
+  | "appraisal"
+  | "policy_change"
   | "resignation"
   | "exit"
+  | "certificate"
   | "note";
 
 export interface LifecycleEvent {
@@ -122,6 +127,31 @@ export interface ExitInfo {
   reason?: string;
   stage: "none" | "notice" | "completed";
   clearanceNote?: string;
+  /** The staff member's resignation request this exit came from (`resignations` row). */
+  requestId?: Id;
+}
+
+/**
+ * Special treatment: a person whose working week, hours or leave differ from the company policy. When `enabled`, these
+ * values replace Settings → Attendance for the person everywhere days are classified (muster roll, register, payroll,
+ * leave day counts, late / early marks), and `leaveQuotas` replace the leave types' annual quotas.
+ */
+export interface StaffPolicy {
+  enabled: boolean;
+  /** 0 = Sunday … 6 = Saturday. */
+  workingDays: number[];
+  /** Saturdays of the month that are off (1 = first … 5 = fifth) when Saturday is a working day. */
+  saturdaysOff: number[];
+  officeStart: string;
+  officeEnd: string;
+  graceMinutes: number;
+  fullDayMinutes: number;
+  halfDayMinutes: number;
+  /** Leave type id → annual quota for this person (types not listed keep the company quota). */
+  leaveQuotas: Record<string, number>;
+  /** First day the own working week applies ("yyyy-MM-dd"); earlier days keep the company week, so past muster rolls don't change. */
+  from?: string;
+  note?: string;
 }
 
 /** Writes must store `email`/`personalEmail` lowercased and trimmed (see `normalizeEmail`). */
@@ -146,6 +176,11 @@ export const User = sqliteTable(
     /** Employment contract period ("yyyy-MM-dd"); no end date = open-ended. */
     contractStart: text(),
     contractEnd: text(),
+    /** Agreement terms of the current contract (HR's notes: notice, bond, probation, special clauses). */
+    contractTerms: text(),
+    /** Last appraisal held and the next one due ("yyyy-MM-dd"). */
+    lastAppraisalDate: text(),
+    appraisalDate: text(),
     status: text().notNull().default("active"),
     accountActive: bool().notNull().default(false),
     reportingManager: ref(),
@@ -160,6 +195,8 @@ export const User = sqliteTable(
     salaryHistory: json<SalaryRevision[]>().notNull().$defaultFn(() => []),
     bank: json<BankDetails>(),
     exit: json<ExitInfo>().notNull().$defaultFn(() => ({ stage: "none" })),
+    /** Special treatment (own working days, hours, leave); null or `enabled: false` = company policy. */
+    policy: json<StaffPolicy>(),
     internship: json<Internship>(),
     onboarding: json<OnboardingStep[]>().notNull().$defaultFn(() => []),
     /** HR opened restricted document categories for the person to upload themself. */
@@ -181,6 +218,7 @@ export const User = sqliteTable(
     index("users_status").on(t.status),
     index("users_reporting_manager").on(t.reportingManager),
     index("users_contract_end").on(t.contractEnd),
+    index("users_appraisal_date").on(t.appraisalDate),
   ],
 );
 

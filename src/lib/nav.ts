@@ -107,8 +107,10 @@ export function buildNav({ user, isManager, isMentor, badges }: NavContext): Nav
 
   const ops: NavItem[] = [];
   if (can(user, "assets.view")) ops.push(item("assets", "Assets", "/assets", "assets"));
+  // Staff without asset access still see what is issued to them.
+  else if (staff) ops.push(item("my-assets", "My assets", "/assets/mine", "assets"));
   if (can(user, "reports.view")) ops.push(item("reports", "Reports", "/reports", "reports"));
-  if (ops.length) sections.push({ label: "Operations", items: ops });
+  if (ops.length) sections.push({ label: canAny(user, ["assets.view", "reports.view"]) ? "Operations" : "Equipment", items: ops });
 
   const admin: NavItem[] = [];
   if (canAny(user, ["settings.manage", "backup.manage"])) admin.push(item("settings", "Configuration", "/settings", "settings"));

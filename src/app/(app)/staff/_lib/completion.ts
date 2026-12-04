@@ -125,3 +125,14 @@ export function profileCompletion(facts: CompletionFacts, categories: DocumentCa
   const total = counted.reduce((n, s) => n + s.total, 0);
   return { pct: total ? Math.floor((done * 100) / total) : 100, done, total, sections: counted };
 }
+
+/** Sections the person fills in themself (employment details are HR's). */
+export const SELF_SECTIONS: CompletionSectionKey[] = ["personal", "documents", "education", "bank"];
+
+/**
+ * What the person still has to add before they may request an experience certificate: every item of the sections they
+ * fill in themself (personal details with the emergency contact, required documents, education, bank).
+ */
+export function missingForCertificate(c: ProfileCompletion): { section: string; label: string }[] {
+  return c.sections.filter((s) => SELF_SECTIONS.includes(s.key)).flatMap((s) => s.items.filter((i) => !i.done).map((i) => ({ section: s.label, label: i.label })));
+}

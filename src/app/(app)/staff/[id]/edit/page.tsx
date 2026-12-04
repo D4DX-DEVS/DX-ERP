@@ -35,6 +35,8 @@ export default async function EditPersonPage({ params }: { params: Promise<{ id:
       joiningDate: User.joiningDate,
       contractStart: User.contractStart,
       contractEnd: User.contractEnd,
+      contractTerms: User.contractTerms,
+      appraisalDate: User.appraisalDate,
       personType: User.personType,
       reportingManager: User.reportingManager,
       internship: User.internship,
@@ -80,6 +82,8 @@ export default async function EditPersonPage({ params }: { params: Promise<{ id:
           joiningDate: target.joiningDate ?? undefined,
           contractStart: target.contractStart ?? undefined,
           contractEnd: target.contractEnd ?? undefined,
+          contractTerms: target.contractTerms ?? undefined,
+          appraisalDate: target.appraisalDate ?? undefined,
           internship: i
             ? { startDate: i.startDate, endDate: i.endDate, college: i.college, course: i.course, assignedRole: i.assignedRole, mentor: i.mentor }
             : undefined,

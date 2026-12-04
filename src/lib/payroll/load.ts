@@ -21,7 +21,7 @@ import {
 import { inList, jsonHasField, jsonPath, notInList } from "@/lib/sql";
 import { getSettings } from "@/lib/settings";
 import { dayCode, dayValue, type LeaveSpanForCode } from "@/lib/domain/attendance-codes";
-import { workCalendar } from "@/lib/domain/calendar";
+import { calendarFor, workCalendar } from "@/lib/domain/calendar";
 import { EXITED_STATUSES } from "@/lib/people";
 import { eachDay, fmtDate, todayKey, monthRange } from "@/lib/time";
 import { round2 } from "@/lib/format";
@@ -98,6 +98,7 @@ export async function buildPayslips(opts: { period: string; kind: PayrollKind; r
       bank: User.bank,
       exit: User.exit,
       internship: User.internship,
+      policy: User.policy,
     })
     .from(User)
     .where(
@@ -233,11 +234,13 @@ export async function buildPayslips(opts: { period: string; kind: PayrollKind; r
     const markByDay = new Map((marksBy.get(id) ?? []).map((m) => [m.date, m]));
     const days: DayCountInput["days"] = new Map();
     const examineTo = window.end < cutoff ? window.end : cutoff;
+    // A special policy (own weekly offs) decides the person's working days.
+    const ucal = calendarFor(calendar, settings, u.policy);
     for (const day of window.start <= examineTo ? eachDay(window.start, examineTo) : []) {
       const r = dayCode(codes, {
         date: day,
         today,
-        cal: calendar,
+        cal: ucal,
         countWeekendsInLeave: settings.leave.countWeekendsInLeave,
         trackingStartDate: settings.attendance.trackingStartDate,
         att: attByDay.get(day),
@@ -247,7 +250,7 @@ export async function buildPayslips(opts: { period: string; kind: PayrollKind; r
       const value = dayValue(codes, r);
       if (value) days.set(day, { value, marked: r.marked });
     }
-    const counts = countDays({ ...emptyDays, window, days });
+    const counts = countDays({ ...emptyDays, isWorkingDay: ucal.isWorkingDay, window, days });
 
     const advanceInputs: AdvanceInput[] = (advancesBy.get(id) ?? [])
       .map((a) => ({ a, remaining: round2(a.amount - a.recovered - (reservedAdvance.get(a._id) ?? 0)) }))

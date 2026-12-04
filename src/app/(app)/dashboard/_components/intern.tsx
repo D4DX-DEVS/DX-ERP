@@ -173,7 +173,7 @@ export async function InternAttendanceCard({ userId }: { userId: string }) {
       if (doc.late) late += 1;
       if (doc.checkOut) worked += doc.workMinutes;
     }
-    if (!ctx.cal.isWorkingDay(day) && !doc?.checkIn) continue;
+    if (!ctx.calOf(userId).isWorkingDay(day) && !doc?.checkIn) continue;
     if (leave === "full" && !doc?.checkIn) {
       dots.push({ day, kind: "leave", label: "On leave" });
       continue;
@@ -183,7 +183,7 @@ export async function InternAttendanceCard({ userId }: { userId: string }) {
     else if (day === today) dots.push({ day, kind: "today", label: "Not checked in yet" });
     else dots.push({ day, kind: "absent", label: "Absent" });
   }
-  const completedDays = ctx.cal.workingDaysBetween(monthFrom, today).filter((d) => ctx.attendanceOf(userId, d)?.checkOut).length;
+  const completedDays = ctx.calOf(userId).workingDaysBetween(monthFrom, today).filter((d) => ctx.attendanceOf(userId, d)?.checkOut).length;
   return (
     <Card className="h-full">
       <CardHeader title={`Attendance · ${fmtDate(`${month}-01`, "MMMM")}`} href="/attendance" hrefLabel="Details" />

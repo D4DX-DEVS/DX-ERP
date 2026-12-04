@@ -6,6 +6,7 @@ import { Progress } from "@/components/ui/page";
 import type { Tone } from "@/lib/config-defaults";
 import { db } from "@/lib/db";
 import { Attendance, Movement } from "@/lib/models";
+import { settingsFor } from "@/lib/domain/staff-policy";
 import { getSettings } from "@/lib/settings";
 import { inList } from "@/lib/sql";
 import { addDays, fmtDate, fmtTime, formatDuration, hmToMinutes, isWorkingWeekday, minutesBetween, todayKey, weekStart } from "@/lib/time";
@@ -25,8 +26,7 @@ function minutesToHm(total: number): string {
  * daily target, the check-in / break / check-out buttons, and a compact "This week" bar list.
  */
 export async function TodayAttendanceCard({ userId }: { userId: string }) {
-  const settings = await getSettings();
-  const a = settings.attendance;
+  const company = await getSettings();
   const now = currentTime();
   const today = todayKey();
   const from = weekStart(today);
@@ -58,6 +58,9 @@ export async function TodayAttendanceCard({ userId }: { userId: string }) {
       ),
   ]);
   const { att, openMovement, holiday } = t;
+  // A special policy (own week and hours) replaces the company's for this person.
+  const settings = settingsFor(company, t.policy);
+  const a = settings.attendance;
 
   const { state, note, leaveToday } = todayState(t, settings);
   const cls = classifyDay({ date: today, today, now, att, leave: leaveToday, holiday: Boolean(holiday), settings });

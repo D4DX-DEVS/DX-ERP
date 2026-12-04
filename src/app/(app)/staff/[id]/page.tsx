@@ -3,11 +3,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { forbidden, notFound } from "next/navigation";
 import { CalendarDays, FileText, GraduationCap, History, LayoutDashboard, Pencil, ShieldCheck, Wallet } from "lucide-react";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { can, requireUser } from "@/lib/auth/session";
 import { cn } from "@/lib/cn";
 import { db } from "@/lib/db";
-import { Asset, Department, Designation, User } from "@/lib/models";
+import { Asset, CertificateRequest, Department, Designation, Resignation, User } from "@/lib/models";
 import { peopleOptions } from "@/lib/people";
 import { param, type SearchParams } from "@/lib/query";
 import { getSettings } from "@/lib/settings";
@@ -22,8 +22,9 @@ import { Chip, OptionChip, StatusChip, Tag } from "@/components/ui/chip";
 import { Alert, PageBody } from "@/components/ui/page";
 import { LinkTabs } from "@/components/ui/tabs";
 import { DeletePersonButton } from "../_components/access-controls";
-import { LifecycleActions, LifecycleProvider, type LifecycleProps } from "../_components/lifecycle-actions";
+import { CompleteExitShortcut, LifecycleActions, LifecycleProvider, type LifecycleProps } from "../_components/lifecycle-actions";
 import { PhotoUpload } from "../_components/photo-upload";
+import { AcceptResignationButton, CertificateDecision, RecordCertificateButton, RejectResignationButton } from "../exits/_components/exit-buttons";
 import { ProfileCompletionBar } from "../_components/profile-completion";
 import { loadProfileCompletion } from "../_lib/completion-data";
 import { contractStatus, tenureLabel } from "../_lib/constants";
@@ -58,13 +59,32 @@ export default async function StaffProfilePage({ params, searchParams }: { param
   const mentorId = person.internship?.mentor;
   const personRow = (userId: string) =>
     db().select({ _id: User._id, name: User.name, photo: User.photo, employeeId: User.employeeId }).from(User).where(eq(User._id, userId)).limit(1).then((r) => r[0]);
-  const [department, designation, managerDoc, mentorDoc, completion] = await Promise.all([
+  // Resignation awaiting HR and the latest experience-certificate request (shown to HR, the person and their manager).
+  const seesExit = access.canEdit || access.isSelf || access.isManager;
+  const [department, designation, managerDoc, mentorDoc, completion, pendingResignation, certificate] = await Promise.all([
     person.department ? db().select({ name: Department.name }).from(Department).where(eq(Department._id, person.department)).limit(1).then((r) => r[0]) : undefined,
     person.designation ? db().select({ name: Designation.name }).from(Designation).where(eq(Designation._id, person.designation)).limit(1).then((r) => r[0]) : undefined,
     person.reportingManager ? personRow(person.reportingManager) : undefined,
     mentorId ? personRow(mentorId) : undefined,
     // Completion reflects personal details, so it is shown to the people who may see them.
     access.canSeePersonal ? loadProfileCompletion(person, settings) : undefined,
+    seesExit
+      ? db()
+          .select({ _id: Resignation._id, reason: Resignation.reason, submittedOn: Resignation.submittedOn, preferredLastDay: Resignation.preferredLastDay })
+          .from(Resignation)
+          .where(and(eq(Resignation.user, person._id), eq(Resignation.status, "pending")))
+          .limit(1)
+          .then((r) => r[0])
+      : undefined,
+    seesExit
+      ? db()
+          .select({ _id: CertificateRequest._id, status: CertificateRequest.status, note: CertificateRequest.note, decidedAt: CertificateRequest.decidedAt })
+          .from(CertificateRequest)
+          .where(and(eq(CertificateRequest.user, person._id), inArray(CertificateRequest.status, ["pending", "approved"])))
+          .orderBy(desc(CertificateRequest.createdAt))
+          .limit(1)
+          .then((r) => r[0])
+      : undefined,
   ]);
   const toRef = (u: { _id: string; name: string; photo: string | null; employeeId: string } | undefined): PersonRef | undefined =>
     u ? { id: u._id, name: u.name, photo: u.photo ?? undefined, sub: u.employeeId } : undefined;
@@ -111,6 +131,7 @@ export default async function StaffProfilePage({ params, searchParams }: { param
       status: person.status,
       exitStage: person.exit?.stage ?? "none",
       lastWorkingDay: person.exit?.lastWorkingDay,
+      appraisalDate: person.appraisalDate ?? undefined,
       currentDesignation: designation?.name,
       currentDepartment: department?.name,
       currentManager: manager?.name,
@@ -144,6 +165,11 @@ export default async function StaffProfilePage({ params, searchParams }: { param
               <OptionChip options={settings.employmentStatuses} value={person.status} />
               <Tag tone={statusTone("personType", person.personType)}>{typeLabel}</Tag>
               <StatusChip domain="account" value={person.accountActive ? "active" : "inactive"} size="sm" />
+              {person.policy?.enabled && (
+                <Chip tone="purple" size="sm">
+                  Special policy
+                </Chip>
+              )}
               {contract && contract.state !== "active" && contract.state !== "open" && (
                 <Chip tone={contract.tone} size="sm">
                   {contract.label}
@@ -200,15 +226,42 @@ export default async function StaffProfilePage({ params, searchParams }: { param
         )}
       </Card>
 
+      {pendingResignation && (
+        <Alert
+          tone="warning"
+          title={`Resignation submitted on ${fmtDate(pendingResignation.submittedOn)}.`}
+          action={
+            access.canEdit && !access.isSelf ? (
+              <span className="flex flex-wrap gap-2">
+                <AcceptResignationButton id={pendingResignation._id} name={person.name} submittedOn={pendingResignation.submittedOn} preferredLastDay={pendingResignation.preferredLastDay} />
+                <RejectResignationButton id={pendingResignation._id} name={person.name} />
+              </span>
+            ) : undefined
+          }
+        >
+          {access.canSeePersonal ? <span className="whitespace-pre-line">{pendingResignation.reason}</span> : "Awaiting HR."}
+          {pendingResignation.preferredLastDay ? ` Asked for ${fmtDate(pendingResignation.preferredLastDay)} as the last working day.` : ""}
+        </Alert>
+      )}
+      {certificate?.status === "pending" && (
+        <Alert tone="info" title="Experience certificate requested." action={access.canEdit && !access.isSelf ? <CertificateDecision id={certificate._id} name={person.name} /> : undefined}>
+          {certificate.note || "Awaiting HR."}
+        </Alert>
+      )}
       {person.exit?.stage === "notice" && (
-        <Alert tone="warning" title="Notice period.">
+        <Alert tone="warning" title="Notice period." action={access.canEdit && !access.isSelf ? <CompleteExitShortcut /> : undefined}>
           Last working day {fmtDate(person.exit.lastWorkingDay)}
-          {noticeDaysLeft !== null ? (noticeDaysLeft >= 0 ? ` — ${noticeDaysLeft} ${noticeDaysLeft === 1 ? "day" : "days"} left.` : ` — ${Math.abs(noticeDaysLeft)} days ago; complete the exit.`) : "."}
+          {noticeDaysLeft !== null ? (noticeDaysLeft >= 0 ? ` — ${noticeDaysLeft} ${noticeDaysLeft === 1 ? "day" : "days"} left.` : ` — ${Math.abs(noticeDaysLeft)} ${noticeDaysLeft === -1 ? "day" : "days"} ago; complete the exit.`) : "."}
         </Alert>
       )}
       {person.exit?.stage === "completed" && (
-        <Alert tone="info" title="Exit completed.">
+        <Alert
+          tone="info"
+          title="Exit completed."
+          action={access.canEdit && !access.isSelf && !certificate ? <RecordCertificateButton userId={id} name={person.name} /> : undefined}
+        >
           Left on {fmtDate(person.exit.lastWorkingDay)}. Login access is revoked.
+          {certificate?.status === "approved" ? ` Experience certificate approved${certificate.decidedAt ? ` on ${fmtDate(certificate.decidedAt)}` : ""}.` : ""}
         </Alert>
       )}
 

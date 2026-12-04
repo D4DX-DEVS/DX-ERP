@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Field, FormGrid } from "@/components/ui/form";
-import { Checkbox, Input, Select } from "@/components/ui/input";
+import { Checkbox, Input, Select, Textarea } from "@/components/ui/input";
 import { fmtDate } from "@/lib/time";
 import { CONTRACT_DURATIONS, contractEndFor, contractLengthLabel } from "../_lib/constants";
 
@@ -47,7 +47,18 @@ export function PhoneFields({ defaultPhone = "", defaultWhatsapp = "" }: { defau
  * Contract start / length / end. Picking a length fills the end date from the start date (or `fallbackStart`,
  * usually the joining date); the end date stays editable. An empty end date means open-ended.
  */
-export function ContractPeriodFields({ defaultStart = "", defaultEnd = "", fallbackStart }: { defaultStart?: string; defaultEnd?: string; fallbackStart?: string }) {
+export function ContractPeriodFields({
+  defaultStart = "",
+  defaultEnd = "",
+  fallbackStart,
+  defaultTerms = "",
+}: {
+  defaultStart?: string;
+  defaultEnd?: string;
+  fallbackStart?: string;
+  /** Agreement terms of the contract (posted as `contractTerms`). */
+  defaultTerms?: string;
+}) {
   const [start, setStart] = useState(defaultStart);
   const [end, setEnd] = useState(defaultEnd);
   const [length, setLength] = useState("");
@@ -109,6 +120,9 @@ export function ContractPeriodFields({ defaultStart = "", defaultEnd = "", fallb
         </Field>
       </FormGrid>
       {summary && <p className="text-xs text-muted">{summary}</p>}
+      <Field label="Agreement terms" name="contractTerms" hint="Notice period, bond, probation, non-compete and other terms agreed for this contract. Visible to HR only.">
+        <Textarea id="contractTerms" name="contractTerms" rows={3} maxLength={5000} defaultValue={defaultTerms} />
+      </Field>
     </div>
   );
 }

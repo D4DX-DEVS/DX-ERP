@@ -7,7 +7,8 @@ import { audit } from "@/lib/audit";
 import { can, isStaff, type CurrentUser } from "@/lib/auth/session";
 import { ID_PREFIX, nextNumber } from "@/lib/counters";
 import { db } from "@/lib/db";
-import { workCalendar } from "@/lib/domain/calendar";
+import { calendarFor, policyOf, workCalendar } from "@/lib/domain/calendar";
+import { attendanceFor } from "@/lib/domain/staff-policy";
 import { leaveYearOf } from "@/lib/domain/leave-balance";
 import { Attendance, CompOffClaim, LeaveType, User, type ICompOffClaim } from "@/lib/models";
 import { notify, notifyPermission } from "@/lib/notify";
@@ -34,22 +35,25 @@ function creditFor(workMinutes: number, attendance: { fullDayMinutes: number; ha
 /** Checks a work date for a person and returns the credit it earns; throws a readable error otherwise. */
 async function eligibleCredit(userId: string, workDate: string): Promise<{ days: number; workMinutes: number }> {
   const settings = await getSettings();
-  const [cal, [att]] = await Promise.all([
+  const [companyCal, policy, [att]] = await Promise.all([
     workCalendar(settings, workDate, workDate),
+    policyOf(userId),
     db()
       .select({ checkIn: Attendance.checkIn, checkOut: Attendance.checkOut, workMinutes: Attendance.workMinutes })
       .from(Attendance)
       .where(and(eq(Attendance.user, userId), eq(Attendance.date, workDate)))
       .limit(1),
   ]);
+  // A special policy's own weekly offs decide what counts as a day off for the person.
+  const cal = calendarFor(companyCal, settings, policy);
   if (cal.isWorkingDay(workDate)) {
     throw new ActionError(`${fmtDate(workDate, "EEE d MMM yyyy")} is a working day. Comp-off is only for work on a weekend or company holiday.`, { workDate: "Not a weekend or holiday" });
   }
   if (!att?.checkIn) throw new ActionError(`There's no attendance on ${fmtDate(workDate)}. Check in when you work on a weekend or holiday so the day can be claimed.`, { workDate: "No attendance that day" });
   if (!att.checkOut) throw new ActionError(`The check-out for ${fmtDate(workDate)} is missing. Correct that day's attendance first.`, { workDate: "Check-out missing" });
-  const days = creditFor(att.workMinutes, settings.attendance);
+  const days = creditFor(att.workMinutes, attendanceFor(settings.attendance, policy));
   if (days === 0) {
-    throw new ActionError(`You worked ${formatDuration(att.workMinutes)} on ${fmtDate(workDate)}; a comp-off needs at least ${formatDuration(settings.attendance.halfDayMinutes)} (half day).`, {
+    throw new ActionError(`You worked ${formatDuration(att.workMinutes)} on ${fmtDate(workDate)}; a comp-off needs at least ${formatDuration(attendanceFor(settings.attendance, policy).halfDayMinutes)} (half day).`, {
       workDate: "Not enough hours worked",
     });
   }

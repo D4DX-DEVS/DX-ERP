@@ -23,6 +23,8 @@ export interface EditablePerson extends PersonalDefaults {
   joiningDate?: string;
   contractStart?: string;
   contractEnd?: string;
+  contractTerms?: string;
+  appraisalDate?: string;
   internship?: { startDate?: string; endDate?: string; college?: string; course?: string; assignedRole?: string; mentor?: string };
 }
 
@@ -97,6 +99,9 @@ export function EditPersonForm({
               <Field label="Joining date" name="joiningDate" required>
                 <Input id="joiningDate" name="joiningDate" type="date" defaultValue={person.joiningDate ?? ""} />
               </Field>
+              <Field label="Next appraisal" name="appraisalDate" hint="HR is reminded a week before it is due.">
+                <Input id="appraisalDate" name="appraisalDate" type="date" defaultValue={person.appraisalDate ?? ""} />
+              </Field>
               <Field label="Team" name="team">
                 <Input id="team" name="team" maxLength={80} defaultValue={person.team ?? ""} />
               </Field>
@@ -104,7 +109,7 @@ export function EditPersonForm({
           </FormSection>
 
           <FormSection title="Contract period" description="Leave the end date empty for an open-ended contract. HR is reminded 30 days before it ends.">
-            <ContractPeriodFields defaultStart={person.contractStart} defaultEnd={person.contractEnd} fallbackStart={person.joiningDate} />
+            <ContractPeriodFields defaultStart={person.contractStart} defaultEnd={person.contractEnd} fallbackStart={person.joiningDate} defaultTerms={person.contractTerms} />
           </FormSection>
 
           {internLike && (

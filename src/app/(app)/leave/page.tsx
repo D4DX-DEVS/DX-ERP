@@ -16,6 +16,8 @@ import { CompOffClaim, Holiday, LeaveRequest, LeaveType } from "@/lib/models";
 import { namesFor } from "@/lib/people";
 import { plain } from "@/lib/serialize";
 import { getSettings } from "@/lib/settings";
+import { policyOf } from "@/lib/domain/calendar";
+import { attendanceFor } from "@/lib/domain/staff-policy";
 import { inList, jsonHas } from "@/lib/sql";
 import { pageParam, PAGE_SIZE, param, sortParam, type SearchParams, type SortChoices } from "@/lib/query";
 import { addDays, fmtDate, formatDuration, isWorkingWeekday, timeAgo, todayKey } from "@/lib/time";
@@ -51,7 +53,7 @@ export default async function MyLeavePage({ searchParams }: { searchParams: Prom
   const sort = sortParam(sp, SORTS);
   const mine = eq(LeaveRequest.user, user._id);
 
-  const [balances, types, requests, requestTotal, busy, holidays, pendingForMe, claims] = await Promise.all([
+  const [balances, types, requests, requestTotal, busy, holidays, pendingForMe, claims, policy] = await Promise.all([
     leaveBalances(user._id, user.personType, year, settings, today),
     db()
       .select()
@@ -78,7 +80,10 @@ export default async function MyLeavePage({ searchParams }: { searchParams: Prom
         )
       : Promise.resolve(0),
     db().select().from(CompOffClaim).where(eq(CompOffClaim.user, user._id)).orderBy(desc(CompOffClaim.createdAt)).limit(8),
+    policyOf(user._id),
   ]);
+  // A special policy's own working week decides which days a request deducts.
+  const week = attendanceFor(settings.attendance, policy);
   const typeById = new Map(types.map((t) => [t._id, t]));
   const names = await namesFor([user.reportingManagerId, ...requests.map((r) => r.manager)]);
   const managerName = user.reportingManagerId ? names.get(user.reportingManagerId) : undefined;
@@ -90,7 +95,7 @@ export default async function MyLeavePage({ searchParams }: { searchParams: Prom
   const upcoming = holidays.filter((h) => h.date >= today).slice(0, 6);
   // Optional holidays that can still be taken: today or later, on a working day, not already requested.
   const optionalDates = holidays
-    .filter((h) => h.optional && h.date >= today && isWorkingWeekday(h.date, settings.attendance) && !busy.some((b) => b.start <= h.date && b.end >= h.date))
+    .filter((h) => h.optional && h.date >= today && isWorkingWeekday(h.date, week) && !busy.some((b) => b.start <= h.date && b.end >= h.date))
     .map((h) => ({ date: h.date, name: h.name }));
   const optionalType = balances.find((b) => b.kind === "optional_holiday" && b.available > 0);
   const takeDate = param(sp, "oh");
@@ -155,8 +160,8 @@ export default async function MyLeavePage({ searchParams }: { searchParams: Prom
             ) : (
               <ApplyLeaveForm
                 types={options}
-                workingDays={settings.attendance.workingDays}
-                saturdaysOff={settings.attendance.saturdaysOff}
+                workingDays={week.workingDays}
+                saturdaysOff={week.saturdaysOff}
                 holidays={holidays.filter((h) => !h.optional).map((h) => h.date)}
                 countWeekends={settings.leave.countWeekendsInLeave}
                 allowNegative={settings.leave.allowNegativeBalance}

@@ -28,6 +28,7 @@ import { ProfileCompletionBar, ProfileCompletionCard } from "../staff/_component
 import { loadProfileCompletion } from "../staff/_lib/completion-data";
 import { loadSessions } from "../staff/_lib/sessions";
 import { ProfileForm } from "./profile-form";
+import { ResignationCard } from "./resignation-card";
 import { revokeMySession, signOutOtherSessions } from "./actions";
 
 export const metadata: Metadata = { title: "My profile" };
@@ -64,6 +65,7 @@ export default async function ProfilePage() {
       contractStart: User.contractStart,
       contractEnd: User.contractEnd,
       lastLoginAt: User.lastLoginAt,
+      exit: User.exit,
     })
     .from(User)
     .where(eq(User._id, user._id))
@@ -237,7 +239,7 @@ export default async function ProfilePage() {
             </CardBody>
           </Card>
           <Card>
-            <CardHeader title="My assets" />
+            <CardHeader title="My assets" href="/assets/mine" hrefLabel="All" />
             <CardBody>
               {assets.length === 0 ? (
                 <p className="text-[13px] text-muted">No assets assigned to you.</p>
@@ -249,7 +251,9 @@ export default async function ProfilePage() {
                       <li key={a._id} className="flex items-start gap-3 border-t border-line-soft py-2.5 first:border-t-0 first:pt-0">
                         <Laptop className="mt-0.5 size-[18px] shrink-0 text-muted" aria-hidden />
                         <div className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-semibold text-ink">{a.name}</span>
+                          <Link href={`/assets/${a._id}`} className="block truncate text-sm font-semibold text-ink hover:text-brand-600">
+                            {a.name}
+                          </Link>
                           <span className="text-xs text-muted">
                             {a.assetNo}
                             {issued ? ` · issued ${fmtDate(issued.at)}` : ""}
@@ -263,6 +267,7 @@ export default async function ProfilePage() {
               )}
             </CardBody>
           </Card>
+          <ResignationCard userId={me._id} exit={me.exit} completion={completion} today={today} />
           {sessionsCard}
         </div>
       </div>

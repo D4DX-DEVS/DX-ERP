@@ -2,13 +2,14 @@ import "server-only";
 import { and, asc, eq, gte, isNull, lte, ne, or } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { dayCode, tallyCodes, type CodeTally, type DayCode } from "@/lib/domain/attendance-codes";
-import { workCalendar } from "@/lib/domain/calendar";
+import { calendarFor, workCalendar, type WorkCalendar } from "@/lib/domain/calendar";
+import { policySummary, settingsFor } from "@/lib/domain/staff-policy";
 import { Attendance, Department, Designation, Holiday, LeaveRequest, Movement, User } from "@/lib/models";
 import { getSettings } from "@/lib/settings";
 import { inList, notInList, searchAny } from "@/lib/sql";
 import { eachDay, fmtDate, monthRange, todayKey } from "@/lib/time";
 import type { AttendanceAccess } from "./access";
-import { EXITED_STATUSES, STAFF_TYPES } from "./access";
+import { EXITED_STATUSES, LAST_WORKING_DAY, STAFF_TYPES } from "./access";
 import { classifyDay, dayChipInfo, isAttended, provisionalWork, summarizeDays, type DayKey, type DaySummary } from "./day";
 import { leaveSpansByUser, leaveTypeInfo, marksIn } from "./codes";
 import { buildLeaveDayMap } from "./leave-days";
@@ -42,6 +43,10 @@ export interface RegisterRow {
   note?: string;
   /** Muster-roll code of the day (admin's mark, else automatic). */
   dayCode: { code: string | null; code2: string | null; marked: boolean; note?: string; byName?: string };
+  /** Special policy summary when the person is treated separately from the company policy. */
+  special?: string;
+  /** Last working day of someone who resigned. */
+  lastWorkingDay?: string;
 }
 
 export interface Register {
@@ -88,13 +93,17 @@ export async function loadRegister(access: AttendanceAccess, opts: { date: strin
         personType: User.personType,
         department: User.department,
         designation: User.designation,
+        policy: User.policy,
+        lastWorkingDay: LAST_WORKING_DAY,
       })
       .from(User)
       .where(
         and(
           access.viewAll ? undefined : inList(User._id, access.reportIds),
           inList(User.personType, STAFF_TYPES),
-          or(notInList(User.status, EXITED_STATUSES), inList(User._id, recordedIds)),
+          // Leavers stay listed up to their last working day.
+          or(notInList(User.status, EXITED_STATUSES), inList(User._id, recordedIds), gte(LAST_WORKING_DAY, date)),
+          or(isNull(LAST_WORKING_DAY), gte(LAST_WORKING_DAY, date), inList(User._id, recordedIds)),
           or(isNull(User.joiningDate), lte(User.joiningDate, date), inList(User._id, recordedIds)),
           opts.q ? searchAny(opts.q, User.name, User.employeeId) : undefined,
           opts.dept ? eq(User.department, opts.dept) : undefined,
@@ -145,7 +154,9 @@ export async function loadRegister(access: AttendanceAccess, opts: { date: strin
 
   const [cal, marks, types] = await Promise.all([workCalendar(settings, date, date), marksIn(ids, date, date), leaveTypeInfo()]);
   const spans = leaveSpansByUser(leaves, types);
-  const leaveMap = buildLeaveDayMap(leaves, settings, cal, date, date);
+  // People with a special policy get their own weekly offs and hours.
+  const calendars = new Map<string, WorkCalendar>(users.map((u) => [u._id, calendarFor(cal, settings, u.policy)]));
+  const leaveMap = buildLeaveDayMap(leaves, settings, cal, date, date, (id) => calendars.get(id) ?? cal);
   const deptName = new Map(departments.map((d) => [d._id, d.name]));
   const desigName = new Map(designations.map((d) => [d._id, d.name]));
   const attByUser = new Map(dayRecords.map((a) => [a.user, a]));
@@ -157,9 +168,11 @@ export async function loadRegister(access: AttendanceAccess, opts: { date: strin
 
   const rows: RegisterRow[] = users.map((u) => {
     const id = u._id;
+    const own = settingsFor(settings, u.policy);
+    const ucal = calendars.get(id) ?? cal;
     const att = attByUser.get(id);
     const leaveInfo = leaveMap.get(id)?.get(date);
-    const cls = classifyDay({ date, today, now, att, leave: leaveInfo ? (leaveInfo.half ? "half" : "full") : null, holiday: Boolean(holiday), settings });
+    const cls = classifyDay({ date, today, now, att, leave: leaveInfo ? (leaveInfo.half ? "half" : "full") : null, holiday: Boolean(holiday), settings: own });
     const userMoves = movesByUser.get(id) ?? [];
     const dayMoves = userMoves.filter((m) => m.date === date);
     const open = userMoves.filter((m) => m.status === "out" && m.outTime).sort((a, b) => (b.outTime?.getTime() ?? 0) - (a.outTime?.getTime() ?? 0))[0];
@@ -167,14 +180,14 @@ export async function loadRegister(access: AttendanceAccess, opts: { date: strin
     let workMinutes: number | null = null;
     if (att?.checkIn) {
       if (att.checkOut) workMinutes = att.workMinutes;
-      else if (isToday && cls.key === "in_progress") workMinutes = provisionalWork({ date, checkIn: att.checkIn, checkOut: null, breaks: att.breaks }, dayMoves, settings, now);
+      else if (isToday && cls.key === "in_progress") workMinutes = provisionalWork({ date, checkIn: att.checkIn, checkOut: null, breaks: att.breaks }, dayMoves, own, now);
     }
 
     const mark = marks.get(id)?.get(date);
     const code = dayCode(settings.attendanceCodes, {
       date,
       today,
-      cal,
+      cal: ucal,
       countWeekendsInLeave: settings.leave.countWeekendsInLeave,
       trackingStartDate: settings.attendance.trackingStartDate,
       att,
@@ -213,6 +226,8 @@ export async function loadRegister(access: AttendanceAccess, opts: { date: strin
           : undefined,
       note,
       dayCode: { code: code.code, code2: code.code2, marked: code.marked, note: code.marked ? mark?.note : undefined, byName: code.marked ? mark?.byName : undefined },
+      special: u.policy?.enabled ? policySummary(u.policy) : undefined,
+      lastWorkingDay: u.lastWorkingDay ?? undefined,
     };
   });
 
@@ -241,6 +256,10 @@ export interface SummaryRow {
   days: (DayCode & { date: string; employed: boolean; note?: string; byName?: string })[];
   /** Codes of the days up to today (what payroll counts). */
   codes: CodeTally;
+  /** Special policy summary when the person is treated separately from the company policy. */
+  special?: string;
+  /** Last working day of someone who resigned (days after it are not employed). */
+  lastWorkingDay?: string;
 }
 
 export interface MonthDay {
@@ -271,13 +290,17 @@ export async function loadSummary(
         department: User.department,
         designation: User.designation,
         joiningDate: User.joiningDate,
+        policy: User.policy,
+        lastWorkingDay: LAST_WORKING_DAY,
       })
       .from(User)
       .where(
         and(
           access.viewAll ? undefined : inList(User._id, opts.selfId ? [...access.reportIds, opts.selfId] : access.reportIds),
           inList(User.personType, STAFF_TYPES),
-          notInList(User.status, EXITED_STATUSES),
+          // Someone who resigned is listed up to the month of their last working day, never after it.
+          or(notInList(User.status, EXITED_STATUSES), gte(LAST_WORKING_DAY, from)),
+          or(isNull(LAST_WORKING_DAY), gte(LAST_WORKING_DAY, from)),
           or(isNull(User.joiningDate), lte(User.joiningDate, to)),
           opts.q ? searchAny(opts.q, User.name, User.employeeId) : undefined,
           opts.dept ? eq(User.department, opts.dept) : undefined,
@@ -320,7 +343,8 @@ export async function loadSummary(
     db().select({ _id: Designation._id, name: Designation.name }).from(Designation),
   ]);
   const desigName = new Map(designations.map((d) => [d._id, d.name]));
-  const leaveMap = buildLeaveDayMap(leaves, settings, cal, from, last);
+  const calendars = new Map<string, WorkCalendar>(users.map((u) => [u._id, calendarFor(cal, settings, u.policy)]));
+  const leaveMap = buildLeaveDayMap(leaves, settings, cal, from, last, (id) => calendars.get(id) ?? cal);
   const spans = leaveSpansByUser(leaves, types);
   const recByUser = new Map<string, Map<string, (typeof records)[number]>>();
   for (const r of records) {
@@ -333,24 +357,27 @@ export async function loadSummary(
 
   const rows: SummaryRow[] = users.map((u) => {
     const id = u._id;
+    const own = settingsFor(settings, u.policy);
+    const ucal = calendars.get(id) ?? cal;
     const recs = recByUser.get(id);
     const lv = leaveMap.get(id);
     const userMarks = marks.get(id);
-    const employed = (d: string) => !u.joiningDate || d >= u.joiningDate;
+    const left = u.lastWorkingDay;
+    const employed = (d: string) => (!u.joiningDate || d >= u.joiningDate) && (!left || d <= left);
     const elapsed = from <= last ? eachDay(from, last).filter(employed) : [];
     const summaryDays = elapsed.map((date) => {
       const att = recs?.get(date);
       const l = lv?.get(date);
-      const cls = classifyDay({ date, today, now, att, leave: l ? (l.half ? "half" : "full") : null, holiday: cal.isHoliday(date), settings });
+      const cls = classifyDay({ date, today, now, att, leave: l ? (l.half ? "half" : "full") : null, holiday: cal.isHoliday(date), settings: own });
       return { key: cls.key, att };
     });
     const days = eachDay(from, to).map((date) => {
-      if (!employed(date)) return { date, employed: false, code: null, code2: null, marked: false, working: cal.isWorkingDay(date) };
+      if (!employed(date)) return { date, employed: false, code: null, code2: null, marked: false, working: ucal.isWorkingDay(date) };
       const mark = userMarks?.get(date);
       const code = dayCode(cfg, {
         date,
         today,
-        cal,
+        cal: ucal,
         countWeekendsInLeave: settings.leave.countWeekendsInLeave,
         trackingStartDate: settings.attendance.trackingStartDate,
         att: recs?.get(date),
@@ -369,6 +396,8 @@ export async function loadSummary(
       summary: summarizeDays(summaryDays),
       days,
       codes: tallyCodes(cfg, days.filter((d) => d.date <= last)),
+      special: u.policy?.enabled ? policySummary(u.policy) : undefined,
+      lastWorkingDay: left ?? undefined,
     };
   });
   return {

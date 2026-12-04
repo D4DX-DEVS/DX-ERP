@@ -21,11 +21,11 @@ import {
   type Id,
 } from "@/lib/models";
 import type { AppSettings } from "@/lib/config-defaults";
-import { workCalendar } from "@/lib/domain/calendar";
+import { calendarFor, workCalendar } from "@/lib/domain/calendar";
 import { directReportIds, EXITED_STATUSES, namesFor } from "@/lib/people";
 import { fyOf } from "@/lib/reports/shared";
 import { getSettings } from "@/lib/settings";
-import { inList, jsonHas, notInList } from "@/lib/sql";
+import { inList, jsonHas, jsonPath, notInList } from "@/lib/sql";
 import { addMonths, monthKey, monthRange, todayKey, zonedDateTime } from "@/lib/time";
 
 /* ---------------------------------------------------------------- periods */
@@ -98,7 +98,7 @@ function beforeAbsenceCutoff(settings: AppSettings, today: string): boolean {
 export const loadAttendanceToday = cache(async (): Promise<AttendanceToday> => {
   const settings = await getSettings();
   const { today } = getPeriods();
-  const [headcount, cal, docs, leaveUsers] = await Promise.all([
+  const [headcount, cal, docs, leaveUsers, special] = await Promise.all([
     loadHeadcount(),
     workCalendar(settings, today, today),
     db()
@@ -109,16 +109,26 @@ export const loadAttendanceToday = cache(async (): Promise<AttendanceToday> => {
       .selectDistinct({ user: LeaveRequest.user })
       .from(LeaveRequest)
       .where(and(eq(LeaveRequest.status, "approved"), lte(LeaveRequest.startDate, today), gte(LeaveRequest.endDate, today), eq(LeaveRequest.halfDay, false))),
+    // Staff with a special policy keep their own weekly offs.
+    db()
+      .select({ id: User._id, policy: User.policy })
+      .from(User)
+      .where(and(inList(User.personType, PERSON_TYPES), notInList(User.status, EXITED_STATUSES), eq(jsonPath(User.policy, "enabled"), 1))),
   ]);
   const present = new Set(docs.map((d) => d.user));
+  const leaveIds = new Set(leaveUsers.map((u) => u.user));
   const onLeave = leaveUsers.filter((u) => !present.has(u.user)).length;
   const workingDay = cal.isWorkingDay(today);
+  // Special-policy staff who are off today although the company works, or due today although the company is off.
+  const expectedSpecial = special.filter((p) => !present.has(p.id) && !leaveIds.has(p.id));
+  const offToday = expectedSpecial.filter((p) => !calendarFor(cal, settings, p.policy).isWorkingDay(today)).length;
+  const dueToday = expectedSpecial.length - offToday;
   return {
     total: headcount.total,
     present: present.size,
     late: docs.filter((d) => d.late).length,
     onLeave,
-    absent: workingDay ? Math.max(0, headcount.total - present.size - onLeave) : 0,
+    absent: workingDay ? Math.max(0, headcount.total - present.size - onLeave - offToday) : dueToday,
     early: beforeAbsenceCutoff(settings, today),
     workingDay,
     holiday: cal.holidays.get(today),

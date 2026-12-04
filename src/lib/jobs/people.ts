@@ -1,11 +1,13 @@
 import "server-only";
 import { and, asc, eq, gt, gte, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { PERSON_TYPES, Review, StoredFile, User } from "@/lib/models";
+import { BankAccount, Education, PERSON_TYPES, Review, StoredFile, User } from "@/lib/models";
 import { usersWithPermission } from "@/lib/notify";
 import { getSettings } from "@/lib/settings";
 import { inList, jsonPath, notInList } from "@/lib/sql";
-import { addDays, fmtDate, monthKey, todayKey } from "@/lib/time";
+import { addDays, fmtDate, monthKey, todayKey, weekStart } from "@/lib/time";
+import { BANK_PROOF_TYPES } from "@/app/(app)/staff/_lib/bank";
+import { missingForCertificate, profileCompletion } from "@/app/(app)/staff/_lib/completion";
 import { notifyBatch, type BatchedNotification } from "./batch";
 import type { Job } from "./registry";
 
@@ -243,6 +245,116 @@ async function activateInternships(): Promise<string> {
   return `${n} internship${n === 1 ? "" : "s"} activated`;
 }
 
+/**
+ * Appraisals (User.appraisalDate) due within 7 days or overdue (up to 60 days) → people who can edit staff records +
+ * the reporting manager. One reminder per stage, deduped per due date. People serving notice are skipped.
+ */
+async function appraisalDue(): Promise<string> {
+  const today = todayKey();
+  const people = await db()
+    .select({ id: User._id, name: User.name, employeeId: User.employeeId, reportingManager: User.reportingManager, appraisalDate: User.appraisalDate })
+    .from(User)
+    .where(and(activeStaff(), ne(jsonPath(User.exit, "stage"), "notice"), gte(User.appraisalDate, addDays(today, -60)), lte(User.appraisalDate, addDays(today, 7))));
+  if (people.length === 0) return "0 appraisals due";
+  const editors = await usersWithPermission("staff.edit");
+  const items: BatchedNotification[] = [];
+  for (const p of people) {
+    const due = p.appraisalDate;
+    if (!due) continue;
+    const stage = due < today ? "overdue" : "7d";
+    const input = {
+      type: "system",
+      title: stage === "overdue" ? `${p.name}'s appraisal was due on ${fmtDate(due)}` : `${p.name}'s appraisal is due ${due === today ? "today" : `on ${fmtDate(due)}`}`,
+      body: `${p.name} (${p.employeeId}) — record it under Lifecycle action → Record appraisal.`,
+      link: `/staff/${p.id}`,
+      actionable: true,
+      priority: stage === "overdue" ? ("high" as const) : ("normal" as const),
+      dedupeKey: `appraisal-due:${p.id}:${due}:${stage}`,
+    };
+    items.push({ recipients: editors, input });
+    items.push({ recipients: [p.reportingManager], exclude: editors, input });
+  }
+  await notifyBatch(items);
+  return `${people.length} appraisal${people.length === 1 ? "" : "s"} due`;
+}
+
+/**
+ * Weekly nudge to everyone whose own part of the profile is incomplete: personal details with the emergency contact
+ * (mandatory), required documents, education and bank details. Four queries for all staff.
+ */
+async function profileIncomplete(): Promise<string> {
+  const settings = await getSettings();
+  const week = weekStart(todayKey());
+  const [people, files, education, bank] = await Promise.all([
+    db()
+      .select({
+        _id: User._id,
+        personType: User.personType,
+        photo: User.photo,
+        phone: User.phone,
+        whatsapp: User.whatsapp,
+        personalEmail: User.personalEmail,
+        dob: User.dob,
+        gender: User.gender,
+        bloodGroup: User.bloodGroup,
+        address: User.address,
+        emergencyContact: User.emergencyContact,
+        department: User.department,
+        designation: User.designation,
+        joiningDate: User.joiningDate,
+        reportingManager: User.reportingManager,
+        internship: User.internship,
+      })
+      .from(User)
+      .where(and(activeStaff(), eq(User.accountActive, true))),
+    db()
+      .selectDistinct({ user: StoredFile.entityId, category: StoredFile.category })
+      .from(StoredFile)
+      .where(and(eq(StoredFile.entityType, "user"), isNull(StoredFile.deletedAt), isNull(StoredFile.replacedBy), isNotNull(StoredFile.category), ne(StoredFile.category, ""))),
+    db().select({ user: Education.user, level: Education.level, qualification: Education.qualification, certificates: sql<number>`json_array_length(${Education.certificates})` }).from(Education),
+    db().select({ user: BankAccount.user, primary: BankAccount.isPrimary, documents: BankAccount.documents }).from(BankAccount),
+  ]);
+  const group = <T extends { user: string | null }>(rows: T[]) => {
+    const map = new Map<string, T[]>();
+    for (const r of rows) if (r.user) map.set(r.user, [...(map.get(r.user) ?? []), r]);
+    return map;
+  };
+  const filesOf = group(files);
+  const eduOf = group(education);
+  const bankOf = group(bank);
+  const items: BatchedNotification[] = [];
+  for (const p of people) {
+    const completion = profileCompletion(
+      {
+        person: p,
+        documentCategories: (filesOf.get(p._id) ?? []).map((f) => f.category!),
+        education: eduOf.get(p._id) ?? [],
+        bank: (bankOf.get(p._id) ?? []).map((b) => ({ primary: b.primary, hasProof: b.documents.some((d) => BANK_PROOF_TYPES.includes(d.type)) })),
+      },
+      settings.documentCategories,
+    );
+    const missing = missingForCertificate(completion);
+    if (missing.length === 0) continue;
+    const emergency = missing.some((m) => m.label === "Emergency contact");
+    items.push({
+      recipients: [p._id],
+      input: {
+        type: "system",
+        title: emergency ? "Add your emergency contact — it is mandatory" : "Complete your profile",
+        body: `Still missing: ${missing
+          .slice(0, 4)
+          .map((m) => m.label)
+          .join(", ")}${missing.length > 4 ? ` and ${missing.length - 4} more` : ""}.`,
+        link: "/profile#completion",
+        priority: emergency ? ("high" as const) : ("normal" as const),
+        dedupeKey: `profile-incomplete:${p._id}:${week}`,
+      },
+    });
+  }
+  await notifyBatch(items);
+  return `${items.length} incomplete profile${items.length === 1 ? "" : "s"} reminded`;
+}
+
 export const peopleJobs: Job[] = [
   { name: "people-document-expiry", intervalMinutes: 360, run: documentExpiry },
   { name: "people-notice-ending", intervalMinutes: 720, run: noticeEnding },
@@ -250,4 +362,6 @@ export const peopleJobs: Job[] = [
   { name: "people-internship-ending", intervalMinutes: 720, run: internshipEnding },
   { name: "people-internship-review-due", intervalMinutes: 720, run: reviewDue },
   { name: "people-internship-activate", intervalMinutes: 360, run: activateInternships },
+  { name: "people-appraisal-due", intervalMinutes: 720, run: appraisalDue },
+  { name: "people-profile-incomplete", intervalMinutes: 720, run: profileIncomplete },
 ];

@@ -2,12 +2,14 @@ import "server-only";
 import { and, eq, gte, lte, ne } from "drizzle-orm";
 import type { AppSettings } from "@/lib/config-defaults";
 import { db } from "@/lib/db";
-import { workCalendar } from "@/lib/domain/calendar";
+import { calendarFor, workCalendar } from "@/lib/domain/calendar";
+import { settingsFor } from "@/lib/domain/staff-policy";
 import { dayCode, tallyCodes, type CodeTally } from "@/lib/domain/attendance-codes";
 import { Attendance, LeaveRequest, Movement, User, type IAttendance } from "@/lib/models";
 import { inList } from "@/lib/sql";
 import { eachDay, monthRange } from "@/lib/time";
 import { classifyDay, provisionalWork, summarizeDays, type DayClass, type DaySummary } from "./day";
+import { LAST_WORKING_DAY } from "./access";
 import { leaveSpansByUser, leaveTypeInfo, marksIn } from "./codes";
 import { buildLeaveDayMap } from "./leave-days";
 
@@ -53,7 +55,7 @@ export interface MonthLog {
  * One person's attendance month: every day classified (present / late / leave / holiday / absent …) with worked
  * minutes, movements and its muster-roll code. Seven queries, whatever the month length. Shared by My attendance and the staff profile.
  */
-export async function loadMonthLog(userId: string, month: string, settings: AppSettings, today: string, now: Date): Promise<MonthLog> {
+export async function loadMonthLog(userId: string, month: string, company: AppSettings, today: string, now: Date): Promise<MonthLog> {
   const { from, to } = monthRange(month);
   const last = to < today ? to : today;
   const [records, movements, leaves, cal, marks, types, [person]] = await Promise.all([
@@ -97,15 +99,18 @@ export async function loadMonthLog(userId: string, month: string, settings: AppS
       })
       .from(LeaveRequest)
       .where(and(eq(LeaveRequest.user, userId), eq(LeaveRequest.status, "approved"), lte(LeaveRequest.startDate, to), gte(LeaveRequest.endDate, from))),
-    workCalendar(settings, from, to),
+    workCalendar(company, from, to),
     marksIn([userId], from, to),
     leaveTypeInfo(),
-    db().select({ joiningDate: User.joiningDate }).from(User).where(eq(User._id, userId)).limit(1),
+    db().select({ joiningDate: User.joiningDate, policy: User.policy, lastWorkingDay: LAST_WORKING_DAY }).from(User).where(eq(User._id, userId)).limit(1),
   ]);
+  // A special policy (own week and hours) replaces the company's for this person.
+  const settings = settingsFor(company, person?.policy);
+  const ucal = calendarFor(cal, company, person?.policy);
   const spans = leaveSpansByUser(leaves, types).get(userId) ?? [];
   const userMarks = marks.get(userId);
 
-  const leaveMap = buildLeaveDayMap(leaves, settings, cal, from, to).get(userId);
+  const leaveMap = buildLeaveDayMap(leaves, settings, ucal, from, to).get(userId);
   const recByDate = new Map(records.map((r) => [r.date, r]));
   const movesByDate = new Map<string, typeof movements>();
   for (const m of movements) movesByDate.set(m.date, [...(movesByDate.get(m.date) ?? []), m]);
@@ -127,19 +132,19 @@ export async function loadMonthLog(userId: string, month: string, settings: AppS
       }
     }
     const mark = userMarks?.get(date);
-    const employed = !person?.joiningDate || date >= person.joiningDate;
+    const employed = (!person?.joiningDate || date >= person.joiningDate) && (!person?.lastWorkingDay || date <= person.lastWorkingDay);
     const resolved = employed
       ? dayCode(settings.attendanceCodes, {
           date,
           today,
-          cal,
+          cal: ucal,
           countWeekendsInLeave: settings.leave.countWeekendsInLeave,
           trackingStartDate: settings.attendance.trackingStartDate,
           att,
           leaves: spans,
           mark,
         })
-      : { code: null, code2: null, marked: false, working: cal.isWorkingDay(date) };
+      : { code: null, code2: null, marked: false, working: ucal.isWorkingDay(date) };
     return {
       date,
       att,
@@ -152,7 +157,9 @@ export async function loadMonthLog(userId: string, month: string, settings: AppS
       moves: dayMoves.map((m) => ({ id: m._id, no: m.movementNo, minutes: m.durationMinutes ?? 0, official: m.official, open: m.status === "out" })),
     };
   });
-  const elapsed = days.filter((d) => d.date <= last);
+  // A leaver's month ends on their last working day.
+  const end = person?.lastWorkingDay && person.lastWorkingDay < last ? person.lastWorkingDay : last;
+  const elapsed = days.filter((d) => d.date <= end);
   return {
     from,
     to,
@@ -161,7 +168,7 @@ export async function loadMonthLog(userId: string, month: string, settings: AppS
     stats: summarizeDays(elapsed.map((d) => ({ key: d.cls.key, att: d.att }))),
     codes: tallyCodes(
       settings.attendanceCodes,
-      elapsed.map((d) => ({ code: d.code.code, code2: d.code.code2, marked: d.code.marked, working: cal.isWorkingDay(d.date) })),
+      elapsed.map((d) => ({ code: d.code.code, code2: d.code.code2, marked: d.code.marked, working: ucal.isWorkingDay(d.date) })),
     ),
   };
 }

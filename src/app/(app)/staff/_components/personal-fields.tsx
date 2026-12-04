@@ -21,7 +21,7 @@ export interface PersonalDefaults {
 }
 
 /** Contact, address and emergency-contact inputs shared by the staff edit form, the profile section dialogs and /profile. */
-export function PersonalFields({ defaults, withPhone = true }: { defaults: PersonalDefaults; withPhone?: boolean }) {
+export function PersonalFields({ defaults, withPhone = true, emergencyRequired = false }: { defaults: PersonalDefaults; withPhone?: boolean; emergencyRequired?: boolean }) {
   return (
     <>
       <FormSection title="Contact">
@@ -54,12 +54,12 @@ export function PersonalFields({ defaults, withPhone = true }: { defaults: Perso
           </Field>
         </FormGrid>
       </FormSection>
-      <FormSection title="Emergency contact">
+      <FormSection title="Emergency contact" description={emergencyRequired ? "Mandatory: who we call if something happens to you at work." : undefined}>
         <FormGrid cols={3}>
-          <Field label="Name" name="emergencyName">
+          <Field label="Name" name="emergencyName" required={emergencyRequired}>
             <Input id="emergencyName" name="emergencyName" maxLength={100} defaultValue={defaults.emergencyName ?? ""} />
           </Field>
-          <Field label="Relation" name="emergencyRelation">
+          <Field label="Relation" name="emergencyRelation" required={emergencyRequired}>
             <Select id="emergencyRelation" name="emergencyRelation" defaultValue={defaults.emergencyRelation ?? ""}>
               <option value="">—</option>
               {RELATIONS.map((r) => (
@@ -70,7 +70,7 @@ export function PersonalFields({ defaults, withPhone = true }: { defaults: Perso
               {defaults.emergencyRelation && !RELATIONS.includes(defaults.emergencyRelation) && <option value={defaults.emergencyRelation}>{defaults.emergencyRelation}</option>}
             </Select>
           </Field>
-          <Field label="Phone" name="emergencyPhone">
+          <Field label="Phone" name="emergencyPhone" required={emergencyRequired}>
             <Input id="emergencyPhone" name="emergencyPhone" type="tel" inputMode="tel" maxLength={30} defaultValue={defaults.emergencyPhone ?? ""} />
           </Field>
         </FormGrid>

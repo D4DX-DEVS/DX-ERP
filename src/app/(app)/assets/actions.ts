@@ -50,6 +50,9 @@ const assetSchema = z.object({
   condition,
   notes: zs.optText(2000),
   documents: zs.ids(),
+  /** Create only: issue the new asset to a staff member straight away. */
+  issueTo: zs.optId(),
+  issueDate: zs.optDate(),
 });
 
 async function duplicateSerials(serial: string | undefined, excludeId?: string): Promise<{ id: string; assetNo: string; name: string }[]> {
@@ -112,20 +115,54 @@ export async function saveAsset(input: Record<string, unknown>): Promise<ActionR
     const dupNote = duplicates.length ? ` · duplicate serial of ${duplicates.map((d) => d.assetNo).join(", ")}` : "";
 
     if (!existing) {
+      // Optionally issued on creation: the holder and the day, recorded as an "issued" history entry.
+      const holder = kind === "staff" && data.issueTo ? await staffMember(data.issueTo, "issueTo") : undefined;
+      const issueDate = holder ? (data.issueDate ?? todayKey()) : undefined;
+      if (issueDate && issueDate > todayKey()) fieldError("issueDate", "The issue date can't be in the future");
+      if (issueDate && data.purchaseDate && issueDate < data.purchaseDate) fieldError("issueDate", "Can't be before the purchase date");
       const assetNo = await nextNumber("asset", ID_PREFIX.asset, 4);
       const documents = await resolveFileRefs(user, data.documents);
+      const now = new Date();
       const [doc] = await db()
         .insert(Asset)
         .values({
           ...values,
           assetNo,
           kind,
-          status: readyStatus(kind),
+          status: holder ? "assigned" : readyStatus(kind),
+          assignedTo: holder?._id,
           documents,
-          history: [{ _id: newId(), action: "created", by: user._id, byName: user.name, at: new Date(), note: "Added to inventory" }],
+          history: [
+            { _id: newId(), action: "created", by: user._id, byName: user.name, at: now, note: "Added to inventory" },
+            ...(holder && issueDate
+              ? [
+                  {
+                    _id: newId(),
+                    action: "issued",
+                    from: "In stock",
+                    to: holder.name,
+                    user: holder._id,
+                    userName: holder.name,
+                    by: user._id,
+                    byName: user.name,
+                    note: `Condition: ${data.condition}`,
+                    at: issueDate === todayKey() ? now : zonedDateTime(issueDate, "12:00"),
+                  },
+                ]
+              : []),
+          ],
         })
         .returning({ _id: Asset._id, name: Asset.name, category: Asset.category });
-      await audit(user, { action: "create", entity: "asset", entityId: doc._id, ref: assetNo, summary: `Added ${kind === "company" ? "company asset" : "asset"} ${assetNo} · ${doc.name} (${doc.category})${dupNote}` });
+      await audit(user, {
+        action: "create",
+        entity: "asset",
+        entityId: doc._id,
+        ref: assetNo,
+        summary: `Added ${kind === "company" ? "company asset" : "asset"} ${assetNo} · ${doc.name} (${doc.category})${holder && issueDate ? ` · issued to ${holder.name} on ${fmtDate(issueDate)}` : ""}${dupNote}`,
+      });
+      if (holder && issueDate) {
+        await notify([holder._id], { type: "asset", title: `Asset issued to you: ${doc.name}`, body: `${assetNo} was issued to you on ${fmtDate(issueDate)} (condition: ${data.condition}). Take care of it and report any fault.`, link: `/assets/${doc._id}` }, [user._id]);
+      }
       return { id: doc._id, assetNo, duplicates: duplicates.map((d) => d.assetNo) };
     }
 
@@ -187,13 +224,13 @@ function effectiveAt(date: string): Date {
   return date === todayKey() ? new Date() : zonedDateTime(date, "12:00");
 }
 
-async function staffMember(id: string) {
+async function staffMember(id: string, field = "person") {
   const [person] = await db()
     .select({ _id: User._id, name: User.name, department: User.department })
     .from(User)
     .where(and(eq(User._id, id), inList(User.personType, ["employee", "trainee", "intern"]), notInList(User.status, EXITED_STATUSES)))
     .limit(1);
-  if (!person) throw new ActionError("Choose a current staff member.", { person: "Choose a current staff member" });
+  if (!person) throw new ActionError("Choose a current staff member.", { [field]: "Choose a current staff member" });
   return person;
 }
 

@@ -244,6 +244,8 @@ export const createPersonSchema = z.object({
   joiningDate: zs.date("Joining date"),
   contractStart: zs.optDate(),
   contractEnd: zs.optDate(),
+  contractTerms: zs.optText(5000),
+  appraisalDate: zs.optDate(),
   documentUploadOpen: zs.bool(),
   reportingManager: zs.optId(),
   team: zs.optText(80),
@@ -278,6 +280,10 @@ export interface NewPerson {
   joiningDate?: string;
   contractStart?: string;
   contractEnd?: string;
+  /** Agreement terms of the contract (HR only). */
+  contractTerms?: string;
+  /** Next appraisal due. */
+  appraisalDate?: string;
   documentUploadOpen?: boolean;
   reportingManager?: string;
   team?: string;
@@ -353,6 +359,8 @@ function buildPersonRow(actor: CurrentUser, p: NewPerson, employeeId: string, em
     joiningDate,
     contractStart: contract.start,
     contractEnd: contract.end,
+    contractTerms: p.contractTerms,
+    appraisalDate: p.appraisalDate,
     documentUploadOpen: p.documentUploadOpen ?? false,
     status: "active",
     accountActive: p.accountActive,

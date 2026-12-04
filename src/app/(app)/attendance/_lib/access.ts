@@ -1,11 +1,18 @@
 import "server-only";
+import { sql } from "drizzle-orm";
 import { can, isStaff, type CurrentUser } from "@/lib/auth/session";
-import type { PersonType } from "@/lib/models";
+import { User, type PersonType } from "@/lib/models";
 import { directReportIds, EXITED_STATUSES } from "@/lib/people";
 
 /** Person types that record attendance (the super admin account does not). */
 export const STAFF_TYPES: PersonType[] = ["employee", "trainee", "intern"];
 export { EXITED_STATUSES };
+
+/**
+ * Last working day of someone who resigned (notice period running or exit completed), else NULL. Attendance sheets list
+ * a leaver up to the month of this day and leave the days after it blank; from the next month on they are not listed.
+ */
+export const LAST_WORKING_DAY = sql<string | null>`(case when json_extract(${User.exit}, '$.stage') in ('notice', 'completed') then json_extract(${User.exit}, '$.lastWorkingDay') end)`;
 
 export interface AttendanceAccess {
   /** Records their own attendance (everyone except the super admin account). */

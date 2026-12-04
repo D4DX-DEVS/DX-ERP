@@ -8,7 +8,7 @@ import { audit, diff } from "@/lib/audit";
 import { can, isStaff, type CurrentUser } from "@/lib/auth/session";
 import { recalcAttendanceDay } from "@/lib/domain/attendance-calc";
 import { fitsHalf } from "@/lib/domain/attendance-codes";
-import { workCalendar } from "@/lib/domain/calendar";
+import { calendarFor, policyOf, workCalendar } from "@/lib/domain/calendar";
 import { requireKioskScan } from "@/lib/domain/kiosk";
 import { db } from "@/lib/db";
 import { Attendance, AttendanceCorrection, AttendanceMark, LeaveRequest, Movement, User, newId, type IAttendance, type IAttendanceCorrection } from "@/lib/models";
@@ -83,7 +83,7 @@ export async function checkIn(code?: unknown): Promise<ActionResult<null>> {
       .where(and(eq(LeaveRequest.user, user._id), eq(LeaveRequest.status, "approved"), eq(LeaveRequest.halfDay, false), lte(LeaveRequest.startDate, today), gte(LeaveRequest.endDate, today)))
       .limit(1);
     // Only blocks when today is actually a leave day (weekends / holidays inside the range don't count).
-    if (leave && leaveDaysIn(settings, await workCalendar(settings, today, today), today, today).length > 0) {
+    if (leave && leaveDaysIn(settings, calendarFor(await workCalendar(settings, today, today), settings, await policyOf(user._id)), today, today).length > 0) {
       throw new ActionError("You are on approved leave today. Cancel the leave first if you are working.");
     }
 

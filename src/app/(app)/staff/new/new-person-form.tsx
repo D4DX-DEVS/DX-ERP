@@ -156,6 +156,9 @@ export function NewPersonForm({ today, defaultType, roles, departments, designat
                 <Field label="Team" name="team">
                   <Input id="team" name="team" maxLength={80} placeholder="e.g. Commerce squad" />
                 </Field>
+                <Field label="First appraisal due" name="appraisalDate" hint="Optional. HR is reminded a week before.">
+                  <Input id="appraisalDate" name="appraisalDate" type="date" min={joiningDate} />
+                </Field>
                 <Field label="Reporting manager" name="reportingManager" className="sm:col-span-2">
                   <PeoplePicker name="reportingManager" options={people} placeholder="Select reporting manager" />
                 </Field>

@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import { Attendance, Holiday, LeaveRequest, Movement, type IAttendance } from "@/lib/models";
 import type { AppSettings } from "@/lib/config-defaults";
 import { runBatch } from "@/lib/domain/batch";
+import { policyOf } from "@/lib/domain/calendar";
+import { settingsFor } from "@/lib/domain/staff-policy";
 import { getSettings } from "@/lib/settings";
 import { inList } from "@/lib/sql";
 import { hmToMinutes, isWorkingWeekday, minutesBetween, zonedDateTime } from "@/lib/time";
@@ -109,10 +111,12 @@ export async function recalcAttendanceDays(userId: string, dates: string[]): Pro
     .from(Attendance)
     .where(and(eq(Attendance.user, userId), inList(Attendance.date, days)));
   if (rows.length === 0) return;
-  const settings = await getSettings();
   const first = days[0];
   const last = days[days.length - 1];
-  const [movements, leaves, holidays] = await Promise.all([
+  const [company, policy, movements, leaves, holidays] = await Promise.all([
+    getSettings(),
+    // A special policy (own hours / week) decides late, early, half day and weekly offs for the person.
+    policyOf(userId),
     db()
       .select({ date: Movement.date, durationMinutes: Movement.durationMinutes, official: Movement.official })
       .from(Movement)
@@ -126,6 +130,7 @@ export async function recalcAttendanceDays(userId: string, dates: string[]): Pro
       .from(Holiday)
       .where(and(inList(Holiday.date, days), eq(Holiday.optional, false))),
   ]);
+  const settings = settingsFor(company, policy);
   const holidayDays = new Set(holidays.map((h) => h.date));
   const updates = rows.map((att) => {
     const moves = { personal: 0, official: 0 };

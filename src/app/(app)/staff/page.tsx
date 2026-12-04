@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Download, Plus, Upload, UserSearch } from "lucide-react";
+import { CalendarClock, Download, LogOut, Plus, Upload, UserSearch } from "lucide-react";
 import { can, requirePagePermission } from "@/lib/auth/session";
 import { and, asc, count, desc, eq, gt, isNotNull, isNull, lte, ne, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -150,6 +150,16 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
         }
         actions={
           <>
+            {canEdit && (
+              <ButtonLink href="/staff/exits" variant="secondary" icon={<LogOut className="size-4" />}>
+                Exits
+              </ButtonLink>
+            )}
+            {canEdit && (
+              <ButtonLink href="/staff/dates" variant="secondary" icon={<CalendarClock className="size-4" />}>
+                Key dates
+              </ButtonLink>
+            )}
             {canCreate && (
               <ButtonLink href="/staff/import" variant="secondary" icon={<Upload className="size-4" />}>
                 Import CSV

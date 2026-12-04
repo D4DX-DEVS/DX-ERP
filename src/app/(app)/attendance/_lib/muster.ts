@@ -28,6 +28,8 @@ export async function musterRows(rows: SummaryRow[], settings: AppSettings, toda
       userId: r.userId,
       name: r.name,
       designation: r.designation,
+      lastWorkingDay: r.lastWorkingDay,
+      special: r.special,
       balances: Object.fromEntries(
         balanceTypes.flatMap(({ column, typeId }) => {
           const b = bulk.rows.get(r.userId)?.get(typeId);

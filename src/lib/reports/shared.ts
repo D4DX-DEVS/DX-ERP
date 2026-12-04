@@ -16,7 +16,7 @@ import {
 } from "@/lib/models";
 import type { AppSettings } from "@/lib/config-defaults";
 import { getSettings } from "@/lib/settings";
-import { workCalendar, type WorkCalendar } from "@/lib/domain/calendar";
+import { calendarFor, policiesFor, workCalendar, type WorkCalendar } from "@/lib/domain/calendar";
 import { inList, notInList } from "@/lib/sql";
 import { addDays, diffDays, endOfDay, monthKey, startOfDay, todayKey } from "@/lib/time";
 import type { ReportFilterDef, ReportFilters } from "./types";
@@ -177,6 +177,8 @@ export type AttendanceRow = Pick<
 export interface AttendanceContext {
   settings: AppSettings;
   cal: WorkCalendar;
+  /** A person's calendar: the company's, or their own weekly offs under a special policy. */
+  calOf(userId: string): WorkCalendar;
   att: Map<string, AttendanceRow>;
   attendanceOf(userId: string, day: string): AttendanceRow | undefined;
   /** Approved leave covering a day: full day, half day or none. */
@@ -186,8 +188,9 @@ export interface AttendanceContext {
 /** Attendance records, approved leave and the work calendar for a set of people over a day range. */
 export async function loadAttendance(userIds: string[], from: string, to: string): Promise<AttendanceContext> {
   const settings = await getSettings();
-  const [cal, docs, leaves] = await Promise.all([
+  const [cal, policies, docs, leaves] = await Promise.all([
     workCalendar(settings, from, to),
+    policiesFor(userIds),
     userIds.length
       ? db()
           .select({
@@ -224,9 +227,11 @@ export async function loadAttendance(userIds: string[], from: string, to: string
     list.push({ start: l.startDate, end: l.endDate, half: l.halfDay });
     leaveByUser.set(l.user, list);
   }
+  const calendars = new Map([...policies].map(([id, policy]) => [id, calendarFor(cal, settings, policy)]));
   return {
     settings,
     cal,
+    calOf: (userId) => calendars.get(userId) ?? cal,
     att,
     attendanceOf: (userId, day) => att.get(`${userId}|${day}`),
     leaveOn: (userId, day) => {

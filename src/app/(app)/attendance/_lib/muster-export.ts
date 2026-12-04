@@ -5,7 +5,7 @@ import type { CellDef, CellHookData, RowInput } from "jspdf-autotable";
 import type { AppSettings } from "@/lib/config-defaults";
 import { textOn, type CodeView } from "@/lib/domain/attendance-codes";
 import { createDoc, finalize, pdfText, PDF_COLORS, table } from "@/lib/pdf/base";
-import { fmtDateTime } from "@/lib/time";
+import { fmtDate, fmtDateTime } from "@/lib/time";
 import type { BalanceColumn, MusterRow } from "../_components/muster-grid";
 
 /** Everything the muster roll download prints — the same grid as the page, for every filtered person. */
@@ -135,6 +135,8 @@ export async function musterXlsx(m: MusterSheet): Promise<ArrayBuffer> {
         richText: [
           { text: row.name.toUpperCase(), font: { bold: true, size: 9, color: { argb: "FF1E3A8A" } } },
           ...(row.designation ? [{ text: `\n${row.designation.toUpperCase()}`, font: { size: 7, color: { argb: "FF3D4566" } } }] : []),
+          ...(row.lastWorkingDay ? [{ text: `\nLAST WORKING DAY ${fmtDate(row.lastWorkingDay).toUpperCase()}`, font: { bold: true, size: 7, color: { argb: "FFDC2626" } } }] : []),
+          ...(row.special ? [{ text: "\nSPECIAL POLICY", font: { bold: true, size: 7, color: { argb: "FF7C3AED" } } }] : []),
         ],
       },
       {},
@@ -187,7 +189,7 @@ export async function musterXlsx(m: MusterSheet): Promise<ArrayBuffer> {
   });
   const noteRow = r + Math.ceil(legend.length / perRow) + 1;
   ws.getCell(noteRow, nameCol).value =
-    "Two rows per person: first half and second half of the day. Red columns are weekly offs and holidays; hatched cells are before joining. Cells with a comment were marked by an admin; others are automatic.";
+    "Two rows per person: first half and second half of the day. Red columns are weekly offs and holidays; hatched cells are before joining or after the last working day (LWD). Cells with a comment were marked by an admin; others are automatic.";
   ws.getCell(noteRow, nameCol).font = { italic: true, size: 8, color: { argb: "FF5E6583" } };
 
   ws.getColumn(1).width = 5;
@@ -257,7 +259,9 @@ export function musterPdf(m: MusterSheet, company: AppSettings["company"]): jsPD
       span(n + 1, { fontStyle: "bold" }),
       ...m.balances.map((bal) => span(row.balances[bal.key] === undefined ? "-" : num(row.balances[bal.key]), { fontStyle: "bold" })),
       {
-        content: pdfText([row.name.toUpperCase(), row.designation?.toUpperCase()].filter(Boolean).join("\n")),
+        content: pdfText(
+          [row.name.toUpperCase(), row.designation?.toUpperCase(), row.lastWorkingDay ? `LWD ${fmtDate(row.lastWorkingDay).toUpperCase()}` : "", row.special ? "SPECIAL POLICY" : ""].filter(Boolean).join("\n"),
+        ),
         rowSpan: 2,
         styles: { halign: "left", valign: "middle", fontStyle: "bold", textColor: PDF_COLORS.brand, fontSize: 6 },
       },
@@ -336,7 +340,7 @@ export function musterPdf(m: MusterSheet, company: AppSettings["company"]): jsPD
   doc.setFontSize(6.5);
   doc.setTextColor(...PDF_COLORS.muted);
   doc.text(
-    "Two rows per person: first half and second half of the day. Red columns are weekly offs and holidays; grey cells are before joining. A notch in the corner means an admin marked the day; others are automatic.",
+    "Two rows per person: first half and second half of the day. Red columns are weekly offs and holidays; grey cells are before joining or after the last working day (LWD). A notch in the corner means an admin marked the day; others are automatic.",
     b.margin,
     y,
   );

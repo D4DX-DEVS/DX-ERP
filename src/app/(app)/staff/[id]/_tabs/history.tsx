@@ -11,6 +11,8 @@ const TONES: Partial<Record<LifecycleType, TimelineItem["tone"]>> = {
   resignation: "warning",
   exit: "danger",
   access_change: "default",
+  appraisal: "success",
+  certificate: "success",
 };
 
 /** Employment history. Confidential events (salary / stipend revisions) are filtered out on the server. */

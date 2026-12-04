@@ -182,8 +182,8 @@ const attendanceDaily = defineReport<DailyRow>({
       let status: string;
       if (doc) status = statusLabel("attendance", doc.missingCheckout ? "missing_checkout" : doc.status);
       else if (leave === "full") status = "On leave";
-      else if (ctx.cal.isHoliday(date)) status = "Holiday";
-      else if (ctx.cal.isWeekend(date)) status = "Weekend";
+      else if (ctx.calOf(person.id).isHoliday(date)) status = "Holiday";
+      else if (ctx.calOf(person.id).isWeekend(date)) status = "Weekend";
       else status = date < today ? "Absent" : date === today ? "Not checked in" : "Upcoming";
       rows.push({
         person,
@@ -265,7 +265,7 @@ const attendanceMonthly = defineReport<MonthlyRow>({
       for (const day of days) {
         if (day < start) continue;
         const doc = ctx.attendanceOf(person.id, day);
-        const working = ctx.cal.isWorkingDay(day);
+        const working = ctx.calOf(person.id).isWorkingDay(day);
         if (working) row.workingDays += 1;
         if (doc) {
           if (doc.status === "present") row.present += 1;
@@ -462,7 +462,7 @@ const attendanceMissing = defineReport<MissingRow>({
           }
           continue;
         }
-        if (f.issue === "checkout" || doc || day > lastAbsenceDay || !ctx.cal.isWorkingDay(day)) continue;
+        if (f.issue === "checkout" || doc || day > lastAbsenceDay || !ctx.calOf(person.id).isWorkingDay(day)) continue;
         if (trackingStart && day < trackingStart) continue;
         const leave = ctx.leaveOn(person.id, day);
         if (leave === "full") continue;
@@ -531,7 +531,7 @@ const workingHours = defineReport<HoursRow>({
           movement += doc.movementMinutes;
         }
         // Today only counts once the person has finished the day, so a half-worked day is not a shortfall.
-        if (ctx.cal.isWorkingDay(day) && (day < today || doc?.checkOut)) {
+        if (ctx.calOf(person.id).isWorkingDay(day) && (day < today || doc?.checkOut)) {
           const leave = ctx.leaveOn(person.id, day);
           expected += leave === "full" ? 0 : leave === "half" ? fullDay / 2 : fullDay;
         }
@@ -1113,7 +1113,7 @@ const internRecords = defineReport<InternRow>({
       let minutes = 0;
       let working = 0;
       for (const day of start > end ? [] : eachDay(start, end)) {
-        if (ctx.cal.isWorkingDay(day) && ctx.leaveOn(u.id, day) !== "full") working += 1;
+        if (ctx.calOf(u.id).isWorkingDay(day) && ctx.leaveOn(u.id, day) !== "full") working += 1;
         const doc = ctx.attendanceOf(u.id, day);
         if (doc?.checkIn) present += 1;
         if (doc?.late) late += 1;

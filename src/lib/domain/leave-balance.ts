@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { CompOffClaim, LeaveBalance, LeaveRequest, LeaveType, User, type ILeaveBalance, type ILeaveType, type LeaveKind } from "@/lib/models";
 import type { AppSettings } from "@/lib/config-defaults";
 import { inList } from "@/lib/sql";
+import { quotaFor } from "./staff-policy";
 
 export interface LeaveBalanceRow {
   leaveTypeId: string;
@@ -144,7 +145,7 @@ export async function bulkLeaveBalances(users: { id: string; personType: string 
           gte(LeaveRequest.endDate, from),
         ),
       ),
-    db().select({ id: User._id, joiningDate: User.joiningDate, internship: User.internship, exit: User.exit }).from(User).where(inList(User._id, ids)),
+    db().select({ id: User._id, joiningDate: User.joiningDate, internship: User.internship, exit: User.exit, policy: User.policy }).from(User).where(inList(User._id, ids)),
     db()
       .select({ user: CompOffClaim.user, leaveType: CompOffClaim.leaveType, days: CompOffClaim.days })
       .from(CompOffClaim)
@@ -164,12 +165,17 @@ export async function bulkLeaveBalances(users: { id: string; personType: string 
     people.map((p) => [p.id, { joined: p.joiningDate || p.internship?.startDate || null, left: p.exit?.stage !== "none" ? p.exit?.lastWorkingDay || null : null }]),
   );
 
+  // A special policy sets the person's own annual quota per leave type (pro-rated like the company quota).
+  const policies = new Map(people.map((p) => [p.id, p.policy]));
+
   const rows = new Map<string, Map<string, LeaveBalanceRow>>();
   for (const person of users) {
     const perType = new Map<string, LeaveBalanceRow>();
     const period = periods.get(person.id) ?? {};
-    for (const t of types) {
-      if (!t.applicableTo.includes(person.personType)) continue;
+    const policy = policies.get(person.id);
+    for (const type of types) {
+      if (!type.applicableTo.includes(person.personType)) continue;
+      const t = type.kind === "standard" ? { ...type, annualQuota: quotaFor(policy, type._id, type.annualQuota) } : type;
       const k = key(person.id, t._id);
       const b = stored.get(k);
       const u = usage.get(k) ?? { used: 0, pending: 0, earned: 0 };

@@ -11,6 +11,7 @@ import { Card, CardBody, CardHeader, DetailList } from "@/components/ui/card";
 import { Chip, OptionChip, StatusChip } from "@/components/ui/chip";
 import { Progress } from "@/components/ui/page";
 import type { PickerOption } from "@/components/ui/people-picker";
+import { IssueAssetButton, MarkReturnedButton } from "../../_components/asset-buttons";
 import { LifecycleEditButton } from "../../_components/lifecycle-actions";
 import { OnboardingChecklist } from "../../_components/onboarding-checklist";
 import { ProfileCompletionCard } from "../../_components/profile-completion";
@@ -27,6 +28,8 @@ import {
   whatsappLink,
 } from "../../_lib/constants";
 import type { ProfileCompletion } from "../../_lib/completion";
+import { KeyDatesCard } from "./key-dates";
+import { PolicyCard } from "./policy-card";
 import type { PersonRef, TabProps } from "./types";
 
 function formatAddress(a: TabProps["person"]["address"]): string {
@@ -57,7 +60,10 @@ export async function OverviewTab({
           .where(and(eq(Asset.assignedTo, id), eq(Asset.status, "assigned")))
           .orderBy(asc(Asset.name))
       : [];
-  const [reports, assets] = await Promise.all([
+  // Asset managers issue stock assets to a current staff member and record returns from the profile.
+  const manageAssets = can(user, "assets.manage");
+  const canIssue = manageAssets && person.exit?.stage !== "completed" && !["resigned", "terminated", "inactive"].includes(person.status);
+  const [reports, assets, inStock] = await Promise.all([
     db()
       .select({ _id: User._id, name: User.name, photo: User.photo, employeeId: User.employeeId })
       .from(User)
@@ -65,6 +71,14 @@ export async function OverviewTab({
       .orderBy(asc(User.name))
       .limit(9),
     loadAssets(),
+    canIssue
+      ? db()
+          .select({ _id: Asset._id, assetNo: Asset.assetNo, name: Asset.name, condition: Asset.condition })
+          .from(Asset)
+          .where(and(eq(Asset.status, "available"), eq(Asset.kind, "staff")))
+          .orderBy(asc(Asset.name))
+          .limit(300)
+      : [],
   ]);
 
   const steps = ONBOARDING_STEPS.map((s) => {
@@ -170,6 +184,9 @@ export async function OverviewTab({
     joiningDate: person.joiningDate ?? undefined,
     contractStart: person.contractStart ?? undefined,
     contractEnd: person.contractEnd ?? undefined,
+    // HR-only text: never sent to the page unless the viewer may edit.
+    contractTerms: access.canEdit ? (person.contractTerms ?? undefined) : undefined,
+    appraisalDate: person.appraisalDate ?? undefined,
     internship: internship
       ? { startDate: internship.startDate, endDate: internship.endDate, college: internship.college, course: internship.course, assignedRole: internship.assignedRole, mentor: internship.mentor }
       : undefined,
@@ -189,6 +206,7 @@ export async function OverviewTab({
             <DetailList items={items} />
           </CardBody>
         </Card>
+        {(access.canEdit || access.canSeePersonal) && <KeyDatesCard user={user} person={person} access={access} settings={settings} today={today} />}
         <Card>
           <CardHeader
             title="Personal details"
@@ -224,6 +242,7 @@ export async function OverviewTab({
             }
           />
         )}
+        {(access.canEdit || access.canSeePersonal) && <PolicyCard user={user} person={person} access={access} settings={settings} today={today} />}
         {internship && progress && (
           <Card>
             <CardHeader
@@ -285,10 +304,16 @@ export async function OverviewTab({
         </Card>
         {showAssets && (
           <Card>
-            <CardHeader title="Assets assigned" />
+            <CardHeader
+              title="Assets assigned"
+              action={canIssue ? <IssueAssetButton userId={id} name={person.name} today={today} assets={inStock.map((a) => ({ id: a._id, label: `${a.name} · ${a.assetNo}`, condition: a.condition }))} /> : undefined}
+            />
             <CardBody>
               {assets.length === 0 ? (
-                <p className="text-[13px] text-muted">No assets assigned.</p>
+                <p className="text-[13px] text-muted">
+                  No assets assigned.
+                  {person.exit?.stage === "notice" ? " Nothing to collect before the last working day." : ""}
+                </p>
               ) : (
                 <ul className="flex flex-col">
                   {assets.map((a) => {
@@ -310,7 +335,10 @@ export async function OverviewTab({
                             {issued ? ` · issued ${fmtDate(issued.at)}` : ""}
                           </span>
                         </div>
-                        <StatusChip domain="assetCondition" value={a.condition} size="sm" />
+                        <span className="flex shrink-0 flex-col items-end gap-1">
+                          <StatusChip domain="assetCondition" value={a.condition} size="sm" />
+                          {manageAssets && <MarkReturnedButton assetId={a._id} name={a.name} holder={person.name} condition={a.condition} today={today} />}
+                        </span>
                       </li>
                     );
                   })}

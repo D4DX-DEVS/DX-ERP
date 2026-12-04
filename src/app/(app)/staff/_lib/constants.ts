@@ -183,3 +183,8 @@ export function whatsappLink(number: string | null | undefined): string | null {
   if (digits.length < 8) return null;
   return `https://wa.me/${digits.length === 10 ? `91${digits}` : digits}`;
 }
+
+/** The same day `years` later (29 Feb falls on 1 Mar in other years). */
+export function addYears(day: string, years: number): string {
+  return addDays(contractEndFor(day, 12 * years), 1);
+}

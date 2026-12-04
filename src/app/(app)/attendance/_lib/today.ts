@@ -3,6 +3,8 @@ import { and, desc, eq, gte, lte } from "drizzle-orm";
 import type { TodayState } from "../_components/today-actions";
 import type { AppSettings } from "@/lib/config-defaults";
 import { db } from "@/lib/db";
+import { policyOf } from "@/lib/domain/calendar";
+import { settingsFor } from "@/lib/domain/staff-policy";
 import { Attendance, Holiday, LeaveRequest, Movement } from "@/lib/models";
 import { isWorkingWeekday, todayKey } from "@/lib/time";
 
@@ -12,7 +14,7 @@ import { isWorkingWeekday, todayKey } from "@/lib/time";
  */
 export const loadToday = cache(async (userId: string) => {
   const today = todayKey();
-  const [[att], [openMovement], [leave], [holiday]] = await Promise.all([
+  const [[att], [openMovement], [leave], [holiday], policy] = await Promise.all([
     db()
       .select({
         checkIn: Attendance.checkIn,
@@ -43,12 +45,14 @@ export const loadToday = cache(async (userId: string) => {
       .from(Holiday)
       .where(and(eq(Holiday.date, today), eq(Holiday.optional, false)))
       .limit(1),
+    policyOf(userId),
   ]);
-  return { today, att, openMovement, leave, holiday };
+  return { today, att, openMovement, leave, holiday, policy };
 });
 
 /** What the person can do about attendance right now, and the approved leave that counts today. */
-export function todayState({ today, att, leave, holiday }: Awaited<ReturnType<typeof loadToday>>, settings: AppSettings) {
+export function todayState({ today, att, leave, holiday, policy }: Awaited<ReturnType<typeof loadToday>>, company: AppSettings) {
+  const settings = settingsFor(company, policy);
   // Leave only counts on days that are leave days (working days, unless weekends count).
   const countsAsLeaveDay = settings.leave.countWeekendsInLeave || (isWorkingWeekday(today, settings.attendance) && !holiday);
   const leaveToday = leave && countsAsLeaveDay ? (leave.halfDay ? "half" : "full") : null;

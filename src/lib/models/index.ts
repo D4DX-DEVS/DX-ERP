@@ -18,6 +18,7 @@ import { Proposal, Contract } from "./sales";
 import { Invoice, Payment, Expense, Bill } from "./finance";
 import { Asset, Notification, Announcement, LearningResource, Review } from "./ops";
 import { ProjectVault, VaultItem, VaultEvent, Credential } from "./vault";
+import { Resignation, CertificateRequest } from "./exit";
 
 /**
  * Business tables included in backups / restores. Sessions, login attempts, job locks and
@@ -52,6 +53,8 @@ export const BACKUP_TABLES = {
   TimesheetEntry,
   Issue,
   DailyUpdate,
+  Resignation,
+  CertificateRequest,
   Client,
   Lead,
   Activity,

@@ -11,7 +11,7 @@ import { notify, notifyMany } from "@/lib/notify";
 import { jsonPush } from "@/lib/sql";
 import { fmtDate } from "@/lib/time";
 import { isObjectId, zs } from "@/lib/validation";
-import { EMPLOYMENT_TYPE_KEYS } from "./_lib/constants";
+import { EMPLOYMENT_TYPE_KEYS, employmentTypeLabel } from "./_lib/constants";
 import { analyseImport, importSchema, type ImportPreviewRow } from "./_lib/import";
 import {
   autoCompleteSteps,
@@ -63,6 +63,8 @@ export async function createPerson(input: Record<string, unknown>): Promise<Acti
       joiningDate: data.joiningDate,
       contractStart: data.contractStart,
       contractEnd: data.contractEnd,
+      contractTerms: data.contractTerms,
+      appraisalDate: data.appraisalDate,
       documentUploadOpen: data.documentUploadOpen,
       reportingManager: data.reportingManager,
       team: data.team,
@@ -107,6 +109,8 @@ const editableColumns = {
   joiningDate: User.joiningDate,
   contractStart: User.contractStart,
   contractEnd: User.contractEnd,
+  contractTerms: User.contractTerms,
+  appraisalDate: User.appraisalDate,
   internship: User.internship,
 };
 
@@ -134,6 +138,8 @@ const updateSchema = z.object({
   joiningDate: zs.date("Joining date"),
   contractStart: zs.optDate(),
   contractEnd: zs.optDate(),
+  contractTerms: zs.optText(5000),
+  appraisalDate: zs.optDate(),
   internStartDate: zs.optDate(),
   internEndDate: zs.optDate(),
   college: zs.optText(150),
@@ -149,7 +155,7 @@ export async function updatePerson(input: Record<string, unknown>): Promise<Acti
 
 /** Fields each profile section's edit dialog may change; everything else keeps its current value. */
 const SECTION_FIELDS = {
-  employment: ["email", "phone", "whatsapp", "employmentType", "team", "joiningDate", "contractStart", "contractEnd"],
+  employment: ["email", "phone", "whatsapp", "employmentType", "team", "joiningDate", "contractStart", "contractEnd", "contractTerms", "appraisalDate"],
   personal: ["name", "dob", "gender", "bloodGroup", "personalEmail", "addrLine1", "addrLine2", "city", "state", "postalCode", "country", "emergencyName", "emergencyRelation", "emergencyPhone"],
   internship: ["internStartDate", "internEndDate", "college", "course", "assignedRole", "mentor"],
 } as const;
@@ -191,6 +197,8 @@ export async function updatePersonSection(userId: string, section: ProfileSectio
       joiningDate: target.joiningDate,
       contractStart: target.contractStart,
       contractEnd: target.contractEnd,
+      contractTerms: target.contractTerms,
+      appraisalDate: target.appraisalDate,
       internStartDate: i?.startDate,
       internEndDate: i?.endDate,
       college: i?.college,
@@ -237,26 +245,40 @@ async function savePerson(user: CurrentUser, input: Record<string, unknown>): Pr
     emergencyContact: orNull(emergencyContact),
   };
 
+  const events: LifecycleEvent[] = [];
   if (data.employmentType) {
     if (!EMPLOYMENT_TYPE_KEYS.includes(data.employmentType)) throw new ActionError("Choose a valid employment type.", { employmentType: "Invalid" });
     set.employmentType = data.employmentType;
+    if (data.employmentType !== target.employmentType) {
+      const to = employmentTypeLabel(data.employmentType);
+      events.push(lifecycleEvent(user, { type: "employment_type_change", summary: `Employment type changed to ${to}`, from: employmentTypeLabel(target.employmentType), to }));
+    }
   }
 
-  const events: LifecycleEvent[] = [];
   const contract = contractPeriod(data.contractStart, data.contractEnd, data.joiningDate);
   set.contractStart = contract.start ?? null;
   set.contractEnd = contract.end ?? null;
-  if ((contract.start ?? null) !== target.contractStart || (contract.end ?? null) !== target.contractEnd) {
+  // Agreement terms are HR's: the history records that they changed, never the text.
+  set.contractTerms = data.contractTerms ?? null;
+  const periodChanged = (contract.start ?? null) !== target.contractStart || (contract.end ?? null) !== target.contractEnd;
+  const termsChanged = (data.contractTerms ?? null) !== (target.contractTerms ?? null);
+  if (periodChanged || termsChanged) {
     const period = (start?: string | null, end?: string | null) => (start || end ? `${fmtDate(start)} – ${end ? fmtDate(end) : "open-ended"}` : "none");
+    const summary = periodChanged
+      ? `${contract.start || contract.end ? `Contract period set: ${period(contract.start, contract.end)}` : "Contract period removed"}${termsChanged ? " · agreement terms updated" : ""}`
+      : data.contractTerms
+        ? "Contract agreement terms updated"
+        : "Contract agreement terms removed";
     events.push(
       lifecycleEvent(user, {
-        type: "note",
-        summary: contract.start || contract.end ? `Contract period set: ${period(contract.start, contract.end)}` : "Contract period removed",
-        from: period(target.contractStart, target.contractEnd),
-        to: period(contract.start, contract.end),
+        type: "contract_change",
+        summary,
+        ...(periodChanged ? { from: period(target.contractStart, target.contractEnd), to: period(contract.start, contract.end) } : {}),
       }),
     );
   }
+  if (data.appraisalDate && data.appraisalDate < data.joiningDate) throw new ActionError("The appraisal can't be before the joining date.", { appraisalDate: "Before the joining date" });
+  set.appraisalDate = data.appraisalDate ?? null;
   let emailChanged = false;
   if (data.email && data.email !== target.email) {
     if (!can(user, "users.manage")) throw new ActionError("Only users who manage access can change the work email.", { email: "Not allowed" });
@@ -362,10 +384,10 @@ async function savePerson(user: CurrentUser, input: Record<string, unknown>): Pr
     ref: target.employeeId,
     summary: `Updated details of ${data.name} (${target.employeeId})`,
     changes: diff(
-      { name: target.name, email: target.email, phone: target.phone, whatsapp: target.whatsapp, personalEmail: target.personalEmail, dob: target.dob, gender: target.gender, bloodGroup: target.bloodGroup, team: target.team, employmentType: target.employmentType, joiningDate: target.joiningDate, contractStart: target.contractStart, contractEnd: target.contractEnd },
-      { name: data.name, email: data.email ?? target.email, phone: data.phone, whatsapp: data.whatsapp, personalEmail: data.personalEmail, dob: data.dob, gender: data.gender, bloodGroup: data.bloodGroup, team: data.team, employmentType: data.employmentType ?? target.employmentType, joiningDate: data.joiningDate, contractStart: contract.start, contractEnd: contract.end },
-      ["name", "email", "phone", "whatsapp", "personalEmail", "dob", "gender", "bloodGroup", "team", "employmentType", "joiningDate", "contractStart", "contractEnd"],
-      ["phone", "whatsapp", "personalEmail", "dob"],
+      { name: target.name, email: target.email, phone: target.phone, whatsapp: target.whatsapp, personalEmail: target.personalEmail, dob: target.dob, gender: target.gender, bloodGroup: target.bloodGroup, team: target.team, employmentType: target.employmentType, joiningDate: target.joiningDate, contractStart: target.contractStart, contractEnd: target.contractEnd, contractTerms: target.contractTerms, appraisalDate: target.appraisalDate },
+      { name: data.name, email: data.email ?? target.email, phone: data.phone, whatsapp: data.whatsapp, personalEmail: data.personalEmail, dob: data.dob, gender: data.gender, bloodGroup: data.bloodGroup, team: data.team, employmentType: data.employmentType ?? target.employmentType, joiningDate: data.joiningDate, contractStart: contract.start, contractEnd: contract.end, contractTerms: data.contractTerms, appraisalDate: data.appraisalDate },
+      ["name", "email", "phone", "whatsapp", "personalEmail", "dob", "gender", "bloodGroup", "team", "employmentType", "joiningDate", "contractStart", "contractEnd", "contractTerms", "appraisalDate"],
+      ["phone", "whatsapp", "personalEmail", "dob", "contractTerms"],
     ),
   });
   return { id: data.userId };

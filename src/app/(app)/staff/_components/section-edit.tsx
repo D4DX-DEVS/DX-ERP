@@ -45,6 +45,8 @@ export interface SectionPerson extends PersonalDefaults {
   joiningDate?: string;
   contractStart?: string;
   contractEnd?: string;
+  contractTerms?: string;
+  appraisalDate?: string;
   internship?: { startDate?: string; endDate?: string; college?: string; course?: string; assignedRole?: string; mentor?: string };
 }
 
@@ -109,11 +111,14 @@ export function SectionEditButton({
               <Field label="Joining date" name="joiningDate" required>
                 <Input id="joiningDate" name="joiningDate" type="date" max={today} defaultValue={person.joiningDate ?? ""} />
               </Field>
-              <Field label="Team" name="team" className="sm:col-span-2">
+              <Field label="Team" name="team">
                 <Input id="team" name="team" maxLength={80} defaultValue={person.team ?? ""} />
               </Field>
+              <Field label="Next appraisal" name="appraisalDate" hint="HR is reminded a week before it is due.">
+                <Input id="appraisalDate" name="appraisalDate" type="date" defaultValue={person.appraisalDate ?? ""} />
+              </Field>
               <div className="sm:col-span-2">
-                <ContractPeriodFields defaultStart={person.contractStart} defaultEnd={person.contractEnd} fallbackStart={person.joiningDate} />
+                <ContractPeriodFields defaultStart={person.contractStart} defaultEnd={person.contractEnd} fallbackStart={person.joiningDate} defaultTerms={person.contractTerms} />
               </div>
             </FormGrid>
           )}
@@ -192,7 +197,7 @@ export function SelfContactEditButton({ person }: { person: PersonalDefaults }) 
       <EditIconButton size="md" label="Edit my contact details" onClick={() => setOpen(true)} />
       {open && (
         <SectionDialog open onOpenChange={setOpen} title="Edit my contact details" description="Phone, WhatsApp, personal email, address and emergency contact. Ask HR to change anything else." action={updateMyProfile}>
-          <PersonalFields defaults={person} />
+          <PersonalFields defaults={person} emergencyRequired />
         </SectionDialog>
       )}
     </>
