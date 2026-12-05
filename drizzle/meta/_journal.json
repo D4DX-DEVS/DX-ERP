@@ -162,6 +162,13 @@
       "when": 1796452281400,
       "tag": "0022_staff_work_type_payroll",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1796465901858,
+      "tag": "0023_staff_code_serial_050",
+      "breakpoints": true
     }
   ]
 }

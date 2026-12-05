@@ -72,7 +72,7 @@ export interface CardText {
 export interface CardFields {
   name: string;
   designation: string;
-  /** Employee code (D4DX-EMP-2025-0001). */
+  /** Employee code (D4DX-EMP-2025-050). */
   code: string;
   email: string;
   phone: string;

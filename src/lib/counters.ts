@@ -26,9 +26,12 @@ export type StaffCodeType = keyof typeof STAFF_CODE_SERIES;
 
 const STAFF_CODE = /^D4DX-([A-Z]{3})-(\d{4})-(\d+)$/;
 
-/** "D4DX-EMP-2026-0007": the person type's series, the joining year and the serial number. */
+/** Serials start at 050: the counters count from 1, so the code adds this offset (migration 0023 moved older codes up). */
+const STAFF_SERIAL_OFFSET = 49;
+
+/** "D4DX-EMP-2026-056": the person type's series, the joining year and the serial number (counter value + 49). */
 export function staffCode(type: StaffCodeType, seq: number, joiningDate?: string | null): string {
-  return `D4DX-${STAFF_CODE_SERIES[type]}-${(joiningDate || todayKey()).slice(0, 4)}-${String(seq).padStart(4, "0")}`;
+  return `D4DX-${STAFF_CODE_SERIES[type]}-${(joiningDate || todayKey()).slice(0, 4)}-${String(seq + STAFF_SERIAL_OFFSET).padStart(3, "0")}`;
 }
 
 /** Next code of a person type's series (the counters are named after the person type). */
