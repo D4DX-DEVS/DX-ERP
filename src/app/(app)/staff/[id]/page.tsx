@@ -27,7 +27,7 @@ import { PhotoUpload } from "../_components/photo-upload";
 import { AcceptResignationButton, CertificateDecision, RecordCertificateButton, RejectResignationButton } from "../exits/_components/exit-buttons";
 import { ProfileCompletionBar } from "../_components/profile-completion";
 import { loadProfileCompletion } from "../_lib/completion-data";
-import { contractStatus, tenureLabel } from "../_lib/constants";
+import { contractStatus, tenureLabel, workTypeLabel } from "../_lib/constants";
 import { personProfileColumns } from "../_lib/columns";
 import { personAccess } from "../_lib/people-access";
 import { AccessTab } from "./_tabs/access";
@@ -151,7 +151,7 @@ export default async function StaffProfilePage({ params, searchParams }: { param
   const tenure = tenureLabel(person.joiningDate, today);
   const contract = contractStatus(person.contractStart, person.contractEnd, today);
   const noticeDaysLeft = person.exit?.stage === "notice" && person.exit.lastWorkingDay ? diffDays(today, person.exit.lastWorkingDay) : null;
-  const typeLabel = person.personType === "employee" ? "Employee" : person.personType === "trainee" ? "Trainee" : "Intern";
+  const typeLabel = workTypeLabel(person.workType);
 
   const page = (
     <PageBody>
@@ -270,7 +270,7 @@ export default async function StaffProfilePage({ params, searchParams }: { param
       <LinkTabs items={tabItems} />
 
       {tab === "overview" && (
-        <OverviewTab {...tabProps} department={department?.name} designation={designation?.name} manager={manager} mentor={mentor} people={lifecycle?.people} completion={completion} />
+        <OverviewTab {...tabProps} department={department?.name} designation={designation?.name} manager={manager} mentor={mentor} completion={completion} />
       )}
       {tab === "attendance" && <AttendanceTab {...tabProps} month={month} thisMonth={thisMonth} />}
       {tab === "documents" && <DocumentsTab {...tabProps} />}

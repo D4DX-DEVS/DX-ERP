@@ -23,7 +23,7 @@ import { EXITED_STATUSES } from "@/lib/people";
 import Link from "next/link";
 import { categoriesFor, expiryInfo, missingRequired } from "./_lib/documents";
 import { contractFilter, staffFilter, STAFF_TYPES } from "./_lib/directory";
-import { contractStatus } from "./_lib/constants";
+import { contractStatus, timeTypeLabel, workTypeLabel } from "./_lib/constants";
 
 export const metadata: Metadata = { title: "Staff" };
 
@@ -62,6 +62,8 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
         designation: User.designation,
         reportingManager: User.reportingManager,
         reportsToSelf: User.reportsToSelf,
+        workType: User.workType,
+        employmentType: User.employmentType,
         joiningDate: User.joiningDate,
         contractStart: User.contractStart,
         contractEnd: User.contractEnd,
@@ -138,6 +140,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
     ...STAFF_TYPES.map((t) => ({ value: t, label: TYPE_LABELS[t], count: counts.get(t) ?? 0 })),
   ];
   const hasFilters = Object.entries(sp).some(([k, v]) => k !== "page" && k !== "sort" && v);
+  const statusView = param(sp, "status");
   const colCount = canEdit ? 8 : 7;
 
   return (
@@ -146,7 +149,10 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
         overline="People"
         title={
           <>
-            Staff <span className="ml-1 text-base font-medium text-muted">{allCount} {allCount === 1 ? "person" : "people"}</span>
+            Staff{" "}
+            <span className="ml-1 text-base font-medium text-muted">
+              {allCount} {statusView === "former" ? "former" : statusView === "all" ? "in total" : allCount === 1 ? "person" : "people"}
+            </span>
           </>
         }
         actions={
@@ -220,7 +226,16 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
           <FilterBar>
             <SearchInput placeholder="Name, email or employee ID" />
             <SelectFilter param="department" label="Department" allLabel="All departments" options={departments.map((d) => ({ value: d._id, label: d.name }))} />
-            <SelectFilter param="status" label="Employment status" allLabel="Any status" options={settings.employmentStatuses.map((s) => ({ value: s.key, label: s.label }))} />
+            <SelectFilter
+              param="status"
+              label="Employment status"
+              allLabel="Current staff"
+              options={[
+                { value: "former", label: "Former staff (left)" },
+                { value: "all", label: "Everyone" },
+                ...settings.employmentStatuses.map((s) => ({ value: s.key, label: s.label })),
+              ]}
+            />
             <SelectFilter param="role" label="Role" allLabel="All roles" options={roles.map((r) => ({ value: r.key, label: r.name }))} />
             <SelectFilter
               param="access"
@@ -286,7 +301,8 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
                     {dept && <div className="text-xs text-muted">{dept}</div>}
                   </Td>
                   <Td>
-                    <Tag tone={statusTone("personType", r.personType)}>{r.personType === "employee" ? "Employee" : r.personType === "trainee" ? "Trainee" : "Intern"}</Tag>
+                    <Tag tone={statusTone("personType", r.personType)}>{workTypeLabel(r.workType)}</Tag>
+                    {r.employmentType === "part_time" && <div className="mt-0.5 text-xs text-muted">{timeTypeLabel(r.employmentType)}</div>}
                   </Td>
                   <Td className="text-ink-2">{r.reportsToSelf ? "Self" : r.reportingManager ? (managers.get(r.reportingManager) ?? "—") : "—"}</Td>
                   <Td className="whitespace-nowrap text-ink-2">

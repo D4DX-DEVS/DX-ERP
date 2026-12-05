@@ -11,6 +11,7 @@ import { ROLE_LABELS, type Permission } from "@/lib/rbac/permissions";
 import { SESSION_COOKIE, signToken, verifyToken, type SessionClaims } from "@/lib/auth/token";
 import { getSettings } from "@/lib/settings";
 import { env } from "@/lib/env";
+import { EXITED_STATUS_KEYS } from "@/lib/staff-status";
 
 export interface CurrentUser {
   id: string;
@@ -31,7 +32,7 @@ export interface CurrentUser {
   permissions: Permission[];
 }
 
-const EXITED_STATUSES = new Set(["resigned", "terminated", "inactive"]);
+const EXITED_STATUSES = new Set(EXITED_STATUS_KEYS);
 
 export async function requestMeta(): Promise<{ ip?: string; userAgent?: string }> {
   const h = await headers();

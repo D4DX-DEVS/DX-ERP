@@ -3,7 +3,8 @@ import { and, eq, gte, isNotNull, lt, lte, type SQL } from "drizzle-orm";
 import type { AppSettings } from "@/lib/config-defaults";
 import { User } from "@/lib/models";
 import { idParam, param, type SearchParams } from "@/lib/query";
-import { inList, searchAny } from "@/lib/sql";
+import { inList, notInList, searchAny } from "@/lib/sql";
+import { EXITED_STATUS_KEYS } from "@/lib/staff-status";
 import { addDays, todayKey } from "@/lib/time";
 import { CONTRACT_WARNING_DAYS } from "./constants";
 
@@ -17,9 +18,22 @@ export function contractFilter(value: string, today = todayKey()): SQL | undefin
 
 export const STAFF_TYPES = ["employee", "trainee", "intern"] as const;
 
+/** Status keys of people who have left: the system ones plus custom statuses in the "exited" / "inactive" categories. */
+export function formerStatusKeys(settings: AppSettings): string[] {
+  return [...new Set([...EXITED_STATUS_KEYS, ...settings.employmentStatuses.filter((s) => s.category === "exited" || s.category === "inactive").map((s) => s.key)])];
+}
+
+/** The status filter: current staff by default, "former" = people who left, "all" = everyone, or one status. */
+export function statusFilter(status: string, settings: AppSettings): SQL | undefined {
+  if (status === "all") return undefined;
+  if (status === "former") return inList(User.status, formerStatusKeys(settings));
+  if (settings.employmentStatuses.some((s) => s.key === status)) return eq(User.status, status);
+  return notInList(User.status, formerStatusKeys(settings));
+}
+
 /**
- * SQL condition for the staff directory (page + export). The super admin (personType "admin")
- * is always excluded. `ignoreType` is used for the per-type chip counts.
+ * SQL condition for the staff directory (page + export): current staff unless the status filter says otherwise. The
+ * super admin (personType "admin") is always excluded. `ignoreType` is used for the per-type chip counts.
  */
 export function staffFilter(sp: SearchParams, settings: AppSettings, opts: { ignoreType?: boolean } = {}): SQL | undefined {
   const type = param(sp, "type");
@@ -34,7 +48,7 @@ export function staffFilter(sp: SearchParams, settings: AppSettings, opts: { ign
     typeCond,
     q,
     department ? eq(User.department, department) : undefined,
-    settings.employmentStatuses.some((s) => s.key === status) ? eq(User.status, status) : undefined,
+    statusFilter(status, settings),
     /^[a-z0-9_-]{1,40}$/i.test(role) ? eq(User.role, role) : undefined,
     access === "on" ? eq(User.accountActive, true) : access === "off" ? eq(User.accountActive, false) : undefined,
     contractFilter(contract),

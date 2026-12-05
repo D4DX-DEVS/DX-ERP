@@ -55,7 +55,7 @@ export default async function IdCardPage({ params }: { params: Promise<{ id: str
   const exited = person.exit?.stage === "completed" || EXITED_STATUSES.includes(person.status);
   const active = card?.status === "active";
   const profilePhoto = publicPhoto(person.photo);
-  const view = card ? cardView({ ...card, photo: card.photo ?? profilePhoto }, settings) : null;
+  const view = card ? cardView({ ...card, employeeId: person.employeeId, photo: card.photo ?? profilePhoto }, settings) : null;
   const pdf = card ? `/api/id-card/${card.token}` : "";
   // A new card starts from the profile; afterwards the form shows what is printed.
   const defaults = card
@@ -76,7 +76,7 @@ export default async function IdCardPage({ params }: { params: Promise<{ id: str
         bloodGroup: person.bloodGroup ?? "",
       };
   // What the photo is framed on in the form: the saved card, or the card the profile would print.
-  const formView = view ?? cardView({ ...defaults, photo: profilePhoto }, settings);
+  const formView = view ?? cardView({ ...defaults, employeeId: person.employeeId, photo: profilePhoto }, settings);
 
   return (
     <PageBody>

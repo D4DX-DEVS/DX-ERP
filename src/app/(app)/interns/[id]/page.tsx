@@ -76,7 +76,10 @@ export default async function InternPage({ params, searchParams }: { params: Pro
 
   return (
     <PageBody>
-      <BackLink href={access.isSelf ? "/dashboard" : "/interns"} label={access.isSelf ? "Dashboard" : "Interns & trainees"} />
+      <BackLink
+        href={access.isSelf ? "/dashboard" : can(user, "staff.view") ? `/staff?type=${target.personType === "trainee" ? "trainee" : "intern"}` : "/interns"}
+        label={access.isSelf ? "Dashboard" : can(user, "staff.view") ? "Staff" : "Interns & trainees"}
+      />
 
       <Card className="p-5 sm:p-6">
         <div className="flex flex-wrap items-center gap-5">

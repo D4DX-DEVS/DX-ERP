@@ -12,11 +12,11 @@ export const metadata: Metadata = { title: "Import people" };
 const COLUMN_NOTES: Record<(typeof IMPORT_COLUMNS)[number], string> = {
   name: "Required",
   email: "Required · work Google email, must be unique",
-  personType: "employee, trainee or intern (default employee)",
+  workType: "permanent, contract, consultant, trainee or intern (default permanent)",
   role: "Role name or key (default matches the person type)",
   department: "Existing department name or code",
   designation: "Existing designation name",
-  employmentType: "full_time, part_time, contract, consultant, trainee, internship",
+  employmentType: "full_time or part_time (default full_time)",
   joiningDate: "yyyy-mm-dd (default today)",
   phone: "Optional",
   reportingManagerEmail: "Email of an existing active person",

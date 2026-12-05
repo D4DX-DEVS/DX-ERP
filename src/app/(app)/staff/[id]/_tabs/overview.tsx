@@ -10,17 +10,16 @@ import { PersonCell } from "@/components/ui/avatar";
 import { Card, CardBody, CardHeader, DetailList } from "@/components/ui/card";
 import { Chip, OptionChip, StatusChip } from "@/components/ui/chip";
 import { Progress } from "@/components/ui/page";
-import type { PickerOption } from "@/components/ui/people-picker";
 import { IssueAssetButton, MarkReturnedButton } from "../../_components/asset-buttons";
-import { LifecycleEditButton } from "../../_components/lifecycle-actions";
 import { OnboardingChecklist } from "../../_components/onboarding-checklist";
 import { ProfileCompletionCard } from "../../_components/profile-completion";
-import { SectionEditButton, SelfContactEditButton, type SectionPerson } from "../../_components/section-edit";
+import { EditLink, SelfContactEditButton } from "../../_components/section-edit";
+import type { PersonalDefaults } from "../../_components/personal-fields";
 import {
   AUTO_ONBOARDING_KEY,
   contractLengthLabel,
   contractStatus,
-  employmentTypeLabel,
+  employmentLabel,
   genderLabel,
   internshipProgress,
   ONBOARDING_STEPS,
@@ -31,6 +30,7 @@ import type { ProfileCompletion } from "../../_lib/completion";
 import { KeyDatesCard } from "./key-dates";
 import { PolicyCard } from "./policy-card";
 import type { PersonRef, TabProps } from "./types";
+import { EXITED_STATUS_KEYS } from "@/lib/staff-status";
 
 function formatAddress(a: TabProps["person"]["address"]): string {
   if (!a) return "";
@@ -47,9 +47,8 @@ export async function OverviewTab({
   designation,
   manager,
   mentor,
-  people,
   completion,
-}: TabProps & { department?: string; designation?: string; manager?: PersonRef; mentor?: PersonRef; people?: PickerOption[]; completion?: ProfileCompletion }) {
+}: TabProps & { department?: string; designation?: string; manager?: PersonRef; mentor?: PersonRef; completion?: ProfileCompletion }) {
   const id = person._id;
   const showAssets = access.canSeePersonal || can(user, "assets.view");
   const loadAssets = async () =>
@@ -62,7 +61,7 @@ export async function OverviewTab({
       : [];
   // Asset managers issue stock assets to a current staff member and record returns from the profile.
   const manageAssets = can(user, "assets.manage");
-  const canIssue = manageAssets && person.exit?.stage !== "completed" && !["resigned", "terminated", "inactive"].includes(person.status);
+  const canIssue = manageAssets && person.exit?.stage !== "completed" && !EXITED_STATUS_KEYS.includes(person.status);
   const [reports, assets, inStock] = await Promise.all([
     db()
       .select({ _id: User._id, name: User.name, photo: User.photo, employeeId: User.employeeId })
@@ -96,13 +95,6 @@ export async function OverviewTab({
   const contractLength = contractLengthLabel(person.contractStart, person.contractEnd);
   const wa = whatsappLink(person.whatsapp);
 
-  // Values with their own lifecycle form get an inline ✎ (rendered only for staff.edit, via LifecycleProvider).
-  const withEdit = (value: React.ReactNode, kind: "designation" | "department" | "status", label: string) => (
-    <span className="inline-flex items-center gap-1">
-      {value}
-      <LifecycleEditButton kind={kind} label={label} />
-    </span>
-  );
   const items = [
     { label: "Work email", value: <a href={`mailto:${person.email}`} className="text-brand-600 hover:underline">{person.email}</a> },
     { label: "Phone", value: person.phone || "—" },
@@ -120,10 +112,10 @@ export async function OverviewTab({
         "—"
       ),
     },
-    { label: "Department", value: withEdit(department ?? "—", "department", "Transfer department") },
-    { label: "Designation", value: withEdit(designation ?? "—", "designation", "Change designation / promote") },
+    { label: "Department", value: department ?? "—" },
+    { label: "Designation", value: designation ?? "—" },
     { label: "Team", value: person.team || "—" },
-    { label: "Employment type", value: employmentTypeLabel(person.employmentType) },
+    { label: "Employment type", value: employmentLabel(person.workType, person.employmentType) },
     { label: "Joining date", value: person.joiningDate ? `${fmtDate(person.joiningDate)}${tenure ? ` · ${tenure}` : ""}` : "—" },
     {
       label: "Contract period",
@@ -142,7 +134,7 @@ export async function OverviewTab({
         "—"
       ),
     },
-    { label: "Status", value: withEdit(<OptionChip options={settings.employmentStatuses} value={person.status} />, "status", "Change employment status") },
+    { label: "Status", value: <OptionChip options={settings.employmentStatuses} value={person.status} /> },
     ...(person.exit && person.exit.stage !== "none"
       ? [
           { label: "Resignation date", value: fmtDate(person.exit.resignationDate) },
@@ -160,16 +152,10 @@ export async function OverviewTab({
     { label: "Emergency contact", value: emergency || "—", full: true },
   ];
 
-  const sectionPerson: SectionPerson = {
-    id,
-    name: person.name,
-    email: person.email,
+  const selfDefaults: PersonalDefaults = {
     phone: person.phone ?? undefined,
     whatsapp: person.whatsapp ?? undefined,
     personalEmail: person.personalEmail ?? undefined,
-    dob: person.dob ?? undefined,
-    gender: person.gender ?? undefined,
-    bloodGroup: person.bloodGroup ?? undefined,
     addrLine1: person.address?.line1,
     addrLine2: person.address?.line2,
     city: person.address?.city,
@@ -179,20 +165,9 @@ export async function OverviewTab({
     emergencyName: ec?.name,
     emergencyRelation: ec?.relation,
     emergencyPhone: ec?.phone,
-    employmentType: person.employmentType,
-    team: person.team ?? undefined,
-    joiningDate: person.joiningDate ?? undefined,
-    contractStart: person.contractStart ?? undefined,
-    contractEnd: person.contractEnd ?? undefined,
-    // HR-only text: never sent to the page unless the viewer may edit.
-    contractTerms: access.canEdit ? (person.contractTerms ?? undefined) : undefined,
-    appraisalDate: person.appraisalDate ?? undefined,
-    internship: internship
-      ? { startDate: internship.startDate, endDate: internship.endDate, college: internship.college, course: internship.course, assignedRole: internship.assignedRole, mentor: internship.mentor }
-      : undefined,
   };
-  const canEmail = can(user, "users.manage");
-  const selfEdit = access.isSelf && !access.canEdit && !user.isSuperAdmin ? <SelfContactEditButton person={sectionPerson} /> : undefined;
+  const selfEdit = access.isSelf && !access.canEdit && !user.isSuperAdmin ? <SelfContactEditButton person={selfDefaults} /> : undefined;
+  const editLink = (section: string, label: string) => (access.canEdit ? <EditLink href={`/staff/${id}/edit#${section}`} label={label} /> : undefined);
 
   return (
     <div className="grid items-start gap-4 lg:grid-cols-3">
@@ -200,7 +175,7 @@ export async function OverviewTab({
         <Card>
           <CardHeader
             title="Employment & contact"
-            action={access.canEdit ? <SectionEditButton section="employment" person={sectionPerson} today={today} canEmail={canEmail} /> : selfEdit}
+            action={editLink("employment", "Edit employment & contact") ?? selfEdit}
           />
           <CardBody>
             <DetailList items={items} />
@@ -211,7 +186,7 @@ export async function OverviewTab({
           <CardHeader
             title="Personal details"
             subtitle={access.canSeePersonal ? undefined : "Visible to the person, their manager and HR"}
-            action={access.canEdit ? <SectionEditButton section="personal" person={sectionPerson} today={today} /> : selfEdit}
+            action={editLink("personal", "Edit personal details") ?? selfEdit}
           />
           <CardBody>
             {access.canSeePersonal ? <DetailList items={personal} /> : <p className="text-[13px] text-muted">These details are restricted.</p>}
@@ -249,7 +224,7 @@ export async function OverviewTab({
               title="Internship"
               href={`/interns/${id}`}
               hrefLabel="Open"
-              action={access.canEdit ? <SectionEditButton section="internship" person={sectionPerson} today={today} people={people} /> : undefined}
+              action={editLink("internship", "Edit internship details")}
             />
             <CardBody className="flex flex-col gap-3">
               <div className="flex items-center justify-between gap-2 text-[13px]">
@@ -270,7 +245,7 @@ export async function OverviewTab({
           </Card>
         )}
         <Card>
-          <CardHeader title="Reporting" action={<LifecycleEditButton kind="manager" label="Change reporting manager" />} />
+          <CardHeader title="Reporting" action={editLink("employment", "Change reporting manager")} />
           <CardBody className="flex flex-col gap-4">
             <div>
               <div className="mb-1.5 text-xs font-medium text-muted">Reports to</div>

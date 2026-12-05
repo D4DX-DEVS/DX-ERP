@@ -14,6 +14,17 @@ export { EXITED_STATUSES };
  */
 export const LAST_WORKING_DAY = sql<string | null>`(case when json_extract(${User.exit}, '$.stage') in ('notice', 'completed') then json_extract(${User.exit}, '$.lastWorkingDay') end)`;
 
+/** Resignation date of someone serving or past a notice period (stage notice / completed), else NULL. */
+export const NOTICE_START = sql<string | null>`(case when json_extract(${User.exit}, '$.stage') in ('notice', 'completed') then json_extract(${User.exit}, '$.resignationDate') end)`;
+
+/**
+ * Notice period days: from the resignation date up to the day before the last working day, which stays a normal day.
+ * Needs both dates (`NOTICE_START` and `LAST_WORKING_DAY`); the muster roll and calendars only mark these days.
+ */
+export function inNotice(start: string | null | undefined, lastWorkingDay: string | null | undefined, date: string): boolean {
+  return Boolean(start && lastWorkingDay && date >= start && date < lastWorkingDay);
+}
+
 export interface AttendanceAccess {
   /** Records their own attendance (everyone except the super admin account). */
   staff: boolean;

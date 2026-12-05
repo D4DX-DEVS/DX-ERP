@@ -1,7 +1,10 @@
 import { index, sqliteTable, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { date, json, num, pk, ref, text, timestamps, type HistoryEntry, type Id } from "./_base";
 
+/** What a payslip pays. */
 export type PayrollKind = "salary" | "stipend";
+/** What a run pays: one kind, or both ("all": salary and stipend payslips in one run, reported separately). */
+export type PayrollRunKind = PayrollKind | "all";
 /** draft → verified (HR checked attendance/leave) → approved (management) → paid (finance). */
 export type PayrollRunStatus = "draft" | "verified" | "approved" | "paid" | "cancelled";
 
@@ -18,7 +21,7 @@ export const PayrollRun = sqliteTable(
     _id: pk(),
     runNo: text().notNull(),
     period: text().notNull(),
-    kind: text().$type<PayrollKind>().notNull(),
+    kind: text().$type<PayrollRunKind>().notNull(),
     status: text().$type<PayrollRunStatus>().notNull().default("draft"),
     workingDays: num().notNull().default(0),
     notes: text(),
@@ -75,6 +78,15 @@ export interface PayslipSnapshot {
   pan?: string;
 }
 
+/** Super admin's correction of the paid days (kept across recalculations until the payslip is re-synced with attendance). */
+export interface PayslipOverride {
+  payableDays: number;
+  reason: string;
+  by: Id;
+  byName: string;
+  at: Date;
+}
+
 export interface PayslipPayment {
   date?: string;
   method?: string;
@@ -111,6 +123,7 @@ export const Payslip = sqliteTable(
     status: text().$type<"draft" | "approved" | "paid" | "on_hold">().notNull().default("draft"),
     payment: json<PayslipPayment>(),
     remarks: text(),
+    override: json<PayslipOverride>(),
     advanceRecoveries: json<{ advance: Id; amount: number }[]>()
       .notNull()
       .$defaultFn(() => []),

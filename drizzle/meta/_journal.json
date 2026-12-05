@@ -155,6 +155,13 @@
       "when": 1796388676102,
       "tag": "0021_reports_to_self",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1796452281400,
+      "tag": "0022_staff_work_type_payroll",
+      "breakpoints": true
     }
   ]
 }

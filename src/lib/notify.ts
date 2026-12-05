@@ -10,6 +10,7 @@ import { sendMail } from "@/lib/mailer";
 import { env } from "@/lib/env";
 import { inList, jsonHas, notInList } from "@/lib/sql";
 import { reservedPermissions, SUPER_ADMIN_ONLY, type Permission } from "@/lib/rbac/permissions";
+import { EXITED_STATUS_KEYS } from "@/lib/staff-status";
 
 export interface NotifyInput {
   /** Category key — must match a key in NOTIFICATION_EVENTS so it can be toggled in settings. */
@@ -144,7 +145,7 @@ export async function usersWithPermission(permission: Permission): Promise<strin
             roles.map((r) => r.key),
           ),
           eq(User.accountActive, true),
-          notInList(User.status, ["resigned", "terminated", "inactive"]),
+          notInList(User.status, EXITED_STATUS_KEYS),
         ),
       ),
     );

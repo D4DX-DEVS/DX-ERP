@@ -9,7 +9,7 @@ import { getSettings } from "@/lib/settings";
 import { inList, notInList, searchAny } from "@/lib/sql";
 import { eachDay, fmtDate, monthRange, todayKey } from "@/lib/time";
 import type { AttendanceAccess } from "./access";
-import { EXITED_STATUSES, LAST_WORKING_DAY, STAFF_TYPES } from "./access";
+import { EXITED_STATUSES, inNotice, LAST_WORKING_DAY, NOTICE_START, STAFF_TYPES } from "./access";
 import { classifyDay, dayChipInfo, isAttended, provisionalWork, summarizeDays, type DayKey, type DaySummary } from "./day";
 import { leaveSpansByUser, leaveTypeInfo, marksIn } from "./codes";
 import { buildLeaveDayMap } from "./leave-days";
@@ -253,7 +253,7 @@ export interface SummaryRow {
   designation?: string;
   summary: DaySummary;
   /** Every day of the month with its muster-roll code (`code: null` before joining, or nothing to show yet). */
-  days: (DayCode & { date: string; employed: boolean; note?: string; byName?: string })[];
+  days: (DayCode & { date: string; employed: boolean; /** In the person's notice period (display only). */ notice: boolean; note?: string; byName?: string })[];
   /** Codes of the days up to today (what payroll counts). */
   codes: CodeTally;
   /** Special policy summary when the person is treated separately from the company policy. */
@@ -292,6 +292,7 @@ export async function loadSummary(
         joiningDate: User.joiningDate,
         policy: User.policy,
         lastWorkingDay: LAST_WORKING_DAY,
+        noticeStart: NOTICE_START,
       })
       .from(User)
       .where(
@@ -372,7 +373,7 @@ export async function loadSummary(
       return { key: cls.key, att };
     });
     const days = eachDay(from, to).map((date) => {
-      if (!employed(date)) return { date, employed: false, code: null, code2: null, marked: false, working: ucal.isWorkingDay(date) };
+      if (!employed(date)) return { date, employed: false, notice: false, code: null, code2: null, marked: false, working: ucal.isWorkingDay(date) };
       const mark = userMarks?.get(date);
       const code = dayCode(cfg, {
         date,
@@ -384,7 +385,7 @@ export async function loadSummary(
         leaves: spans.get(id) ?? [],
         mark,
       });
-      return { date, employed: true, ...code, note: code.marked ? mark?.note : undefined, byName: code.marked ? mark?.byName : undefined };
+      return { date, employed: true, notice: inNotice(u.noticeStart, left, date), ...code, note: code.marked ? mark?.note : undefined, byName: code.marked ? mark?.byName : undefined };
     });
     return {
       userId: id,

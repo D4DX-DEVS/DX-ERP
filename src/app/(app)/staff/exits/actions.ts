@@ -15,9 +15,10 @@ import { zs } from "@/lib/validation";
 import { missingForCertificate } from "../_lib/completion";
 import { loadProfileCompletion } from "../_lib/completion-data";
 import { lifecycleEvent } from "../_lib/person";
+import { EXITED_STATUS_KEYS } from "@/lib/staff-status";
 
 const OWN_RECORD = "You can't decide on your own resignation. Ask another HR administrator.";
-const EXITED = ["resigned", "terminated", "inactive"];
+const EXITED = EXITED_STATUS_KEYS;
 
 const personColumns = {
   _id: User._id,

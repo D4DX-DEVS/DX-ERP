@@ -58,6 +58,7 @@ export default async function AdvancesPage({ searchParams }: { searchParams: Pro
       <LinkTabs
         items={[
           { href: "/payroll", label: "Runs" },
+          { href: "/payroll/staff", label: "Staff pay" },
           { href: "/payroll/advances", label: "Salary advances", active: true },
         ]}
       />

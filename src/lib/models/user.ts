@@ -7,14 +7,19 @@ export const GENDERS = ["male", "female"] as const;
 export type Gender = (typeof GENDERS)[number];
 export const PERSON_TYPES: PersonType[] = ["employee", "trainee", "intern"];
 
-export const EMPLOYMENT_TYPES = [
-  "full_time",
-  "part_time",
-  "contract",
-  "consultant",
-  "trainee",
-  "internship",
-] as const;
+/**
+ * Work type: what kind of engagement the person has. It decides the person type (intern → intern, trainee → trainee,
+ * everything else → employee) and with it the employee-code series (INT / TRN / EMP).
+ */
+export const WORK_TYPES = ["permanent", "contract", "consultant", "trainee", "intern"] as const;
+export type WorkType = (typeof WORK_TYPES)[number];
+
+/** Time type, stored in `users.employmentType`: every work type is full-time or part-time. */
+export const EMPLOYMENT_TYPES = ["full_time", "part_time"] as const;
+
+/** How a person is paid: a salary, a stipend, or nothing (unpaid internships). */
+export const PAY_KINDS = ["salary", "stipend", "unpaid"] as const;
+export type PayKind = (typeof PAY_KINDS)[number];
 
 export type LifecycleType =
   | "joined"
@@ -56,6 +61,8 @@ export interface MoneyLine {
 }
 
 export interface SalaryStructure {
+  /** Salary (default when absent), stipend or unpaid — decides which payroll run pays the person. */
+  kind?: PayKind;
   basic: number;
   allowances: MoneyLine[];
   deductions: MoneyLine[];
@@ -171,6 +178,9 @@ export const User = sqliteTable(
     isSuperAdmin: bool().notNull().default(false),
     department: ref(),
     designation: ref(),
+    /** Permanent, contract, consultant, trainee or intern (`WORK_TYPES`); kept in step with `personType`. */
+    workType: text().$type<WorkType>().notNull().default("permanent"),
+    /** Time type: "full_time" | "part_time" (`EMPLOYMENT_TYPES`). */
     employmentType: text().notNull().default("full_time"),
     joiningDate: text(),
     /** Employment contract period ("yyyy-MM-dd"); no end date = open-ended. */

@@ -2,7 +2,7 @@ import "server-only";
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { Counter } from "@/lib/models";
-import { monthKey } from "@/lib/time";
+import { monthKey, todayKey } from "@/lib/time";
 
 /** Atomically increments and returns the next value of a named sequence. */
 export async function nextSeq(name: string): Promise<number> {
@@ -20,6 +20,34 @@ export async function nextNumber(name: string, prefix: string, pad = 4): Promise
   return `${prefix}${String(seq).padStart(pad, "0")}`;
 }
 
+/** Employee-code series of each person type. */
+export const STAFF_CODE_SERIES = { employee: "EMP", trainee: "TRN", intern: "INT" } as const;
+export type StaffCodeType = keyof typeof STAFF_CODE_SERIES;
+
+const STAFF_CODE = /^D4DX-([A-Z]{3})-(\d{4})-(\d+)$/;
+
+/** "D4DX-EMP-2026-0007": the person type's series, the joining year and the serial number. */
+export function staffCode(type: StaffCodeType, seq: number, joiningDate?: string | null): string {
+  return `D4DX-${STAFF_CODE_SERIES[type]}-${(joiningDate || todayKey()).slice(0, 4)}-${String(seq).padStart(4, "0")}`;
+}
+
+/** Next code of a person type's series (the counters are named after the person type). */
+export async function nextStaffCode(type: StaffCodeType, joiningDate?: string | null): Promise<string> {
+  return staffCode(type, await nextSeq(type), joiningDate);
+}
+
+/** The same code with the year of a (changed) joining date; codes in another format are returned unchanged. */
+export function withCodeYear(code: string, joiningDate: string | null | undefined): string {
+  const m = STAFF_CODE.exec(code);
+  if (!m || !joiningDate) return code;
+  return `D4DX-${m[1]}-${joiningDate.slice(0, 4)}-${m[3]}`;
+}
+
+/** The series of a staff code ("EMP" / "TRN" / "INT"), or null for codes in another format. */
+export function codeSeries(code: string): string | null {
+  return STAFF_CODE.exec(code)?.[1] ?? null;
+}
+
 /** Indian fiscal year label for a date, e.g. "2026-27" (April–March). */
 export function fiscalYear(date = new Date()): string {
   const [y, m] = monthKey(date).split("-").map(Number);
@@ -29,9 +57,6 @@ export function fiscalYear(date = new Date()): string {
 
 /** Standard human-readable ID prefixes used across modules. */
 export const ID_PREFIX = {
-  employee: "EMP-",
-  trainee: "TRN-",
-  intern: "INT-",
   admin: "ADM-",
   movement: "MOV-",
   leave: "LV-",

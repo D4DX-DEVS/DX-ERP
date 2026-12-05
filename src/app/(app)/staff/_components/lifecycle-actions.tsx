@@ -3,6 +3,7 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { addDays, diffDays, fmtDate } from "@/lib/time";
+import { INTERNSHIP_COMPLETED } from "@/lib/staff-status";
 import { addYears } from "../_lib/constants";
 import { Alert } from "@/components/ui/page";
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,6 @@ import { ActionForm, Field, FormActions, FormGrid, SubmitButton } from "@/compon
 import { Checkbox, Input, Select, Textarea } from "@/components/ui/input";
 import { Menu } from "@/components/ui/menu";
 import { PeoplePicker, type PickerOption } from "@/components/ui/people-picker";
-import { EditIconButton } from "./section-edit";
 import { changeDesignation, changeManager, changeStatus, completeExit, recordAppraisal, recordResignation, transferDepartment } from "../[id]/actions";
 import { changeLastWorkingDay } from "../exits/actions";
 
@@ -162,11 +162,11 @@ export function CompleteExitForm({
     <ActionForm action={completeExit} values={{ userId }} successMessage="Exit completed" onSuccess={onClose}>
       <Notes counts={counts} />
       <FormGrid>
-        <Field label="Outcome" name="status" required>
+        <Field label="Outcome" name="status" required hint="An intern who leaves on or after the internship end date is marked Internship completed.">
           <Select id="status" name="status" defaultValue="">
             <option value="">Select outcome</option>
             {statuses
-              .filter((s) => s.category === "exited")
+              .filter((s) => s.category === "exited" && s.key !== INTERNSHIP_COMPLETED)
               .map((s) => (
                 <option key={s.key} value={s.key}>
                   {s.label}
@@ -184,13 +184,6 @@ export function CompleteExitForm({
       <Footer onClose={onClose} label="Complete exit" />
     </ActionForm>
   );
-}
-
-/** Small pencil next to a value (department, designation, status, reporting manager) that opens its lifecycle form. */
-export function LifecycleEditButton({ kind, label }: { kind: "designation" | "department" | "manager" | "status"; label: string }) {
-  const ctx = useContext(Ctx);
-  if (!ctx || (ctx.left && kind !== "status")) return null;
-  return <EditIconButton label={label} onClick={() => ctx.open(kind)} />;
 }
 
 function LifecycleDialogs({ kind, onClose: close, ...p }: LifecycleProps & { kind: Kind | null; onClose: () => void }) {

@@ -16,7 +16,7 @@ import { idParam, pageParam, PAGE_SIZE, param, type SearchParams } from "@/lib/q
 import { getSettings } from "@/lib/settings";
 import { addMonths, fmtDate, monthKey, todayKey } from "@/lib/time";
 import { MonthNav } from "../_components/month-nav";
-import { MusterGrid } from "../_components/muster-grid";
+import { MusterGrid, NoticeSwatch } from "../_components/muster-grid";
 import { UPDATE_LEGEND, UpdatesGrid, UpdateSwatch } from "../_components/updates-grid";
 import { updateMusterRows } from "../_lib/update-muster";
 import { dailyUpdateScope } from "../../daily-updates/scope";
@@ -154,6 +154,10 @@ export default async function MusterRollPage({ searchParams }: { searchParams: P
                   {c.label}
                 </span>
               ))}
+            <span className="inline-flex items-center gap-1.5 text-xs text-ink">
+              <NoticeSwatch />
+              Notice period
+            </span>
             {can(user, "settings.manage") && (
               <Link href="/settings?section=attendance-codes" className="ml-auto text-xs font-semibold text-brand-600 hover:underline">
                 Manage codes
@@ -163,6 +167,7 @@ export default async function MusterRollPage({ searchParams }: { searchParams: P
           <p className="mt-2 text-[11px] text-muted">
             Two rows per person: first half and second half of the day. A notch in the corner means an admin marked the day; others are automatic. Red columns are weekly offs and holidays.
             SP = special policy: the person&apos;s own weekly offs and hours fill their row. LWD = last working day of someone who resigned; the days after it are blank and they leave the roll from the next month.
+            NP = notice period: amber bands mark the days from the resignation date up to the day before the last working day; the codes are unchanged.
           </p>
         </Card>
       )}

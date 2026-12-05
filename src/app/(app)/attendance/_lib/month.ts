@@ -9,7 +9,7 @@ import { Attendance, LeaveRequest, Movement, User, type IAttendance } from "@/li
 import { inList } from "@/lib/sql";
 import { eachDay, monthRange } from "@/lib/time";
 import { classifyDay, provisionalWork, summarizeDays, type DayClass, type DaySummary } from "./day";
-import { LAST_WORKING_DAY } from "./access";
+import { inNotice, LAST_WORKING_DAY, NOTICE_START } from "./access";
 import { leaveSpansByUser, leaveTypeInfo, marksIn } from "./codes";
 import { buildLeaveDayMap } from "./leave-days";
 
@@ -38,6 +38,8 @@ export interface LogDay {
   runningAt: number | null;
   /** Muster-roll code (admin's mark, else automatic); `code: null` before joining or when there is nothing to show yet. */
   code: { code: string | null; code2: string | null; marked: boolean; note?: string; byName?: string };
+  /** In the person's notice period (resignation date up to the day before the last working day); display only. */
+  notice: boolean;
 }
 
 export interface MonthLog {
@@ -102,7 +104,7 @@ export async function loadMonthLog(userId: string, month: string, company: AppSe
     workCalendar(company, from, to),
     marksIn([userId], from, to),
     leaveTypeInfo(),
-    db().select({ joiningDate: User.joiningDate, policy: User.policy, lastWorkingDay: LAST_WORKING_DAY }).from(User).where(eq(User._id, userId)).limit(1),
+    db().select({ joiningDate: User.joiningDate, policy: User.policy, lastWorkingDay: LAST_WORKING_DAY, noticeStart: NOTICE_START }).from(User).where(eq(User._id, userId)).limit(1),
   ]);
   // A special policy (own week and hours) replaces the company's for this person.
   const settings = settingsFor(company, person?.policy);
@@ -150,6 +152,7 @@ export async function loadMonthLog(userId: string, month: string, company: AppSe
       att,
       cls,
       code: { code: resolved.code, code2: resolved.code2, marked: resolved.marked, note: resolved.marked ? mark?.note : undefined, byName: resolved.marked ? mark?.byName : undefined },
+      notice: employed && inNotice(person?.noticeStart, person?.lastWorkingDay, date),
       holidayName: cal.holidays.get(date),
       leaveLabel: l?.typeName,
       worked,

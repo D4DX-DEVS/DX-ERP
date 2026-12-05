@@ -36,8 +36,8 @@ export interface MusterRow {
   special?: string;
   /** Leave balance left this leave year per balance column (absent = the type doesn't apply to the person). */
   balances: Record<string, number>;
-  /** Same order as the month's days; null = before the person joined. */
-  days: (DayCodeView | null)[];
+  /** Same order as the month's days; null = before the person joined. `notice` = in the person's notice period (display only). */
+  days: ((DayCodeView & { notice?: boolean }) | null)[];
   totals: { present: number; leave: number; lop: number };
 }
 
@@ -47,6 +47,23 @@ const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 const FLUID = "text-[clamp(7px,0.8cqw,11px)]";
 const HEAD = cn("overflow-hidden border border-line bg-field px-0 text-center font-bold text-ink-2 uppercase", FLUID);
 const OFF_HEAD = "border-[#B91C1C] bg-[#DC2626] text-white";
+
+/** Notice period: an amber band along the top (first half) and bottom (second half) of the day's cells; codes keep their colours. */
+const NOTICE = "#F59E0B";
+const NOTICE_BAND = { first: `inset 0 2px 0 ${NOTICE}`, second: `inset 0 -2px 0 ${NOTICE}` };
+const hasNotice = (r: MusterRow) => r.days.some((d) => d?.notice);
+
+/** Legend chip for the notice-period band. */
+export function NoticeSwatch() {
+  return (
+    <span
+      className="inline-flex h-5 min-w-8 items-center justify-center rounded border border-line bg-white px-1 text-[10.5px] font-bold text-warning"
+      style={{ boxShadow: `${NOTICE_BAND.first}, ${NOTICE_BAND.second}` }}
+    >
+      NP
+    </span>
+  );
+}
 
 /**
  * The muster roll as the office keeps it on paper: company and month banner, weekday and date rows (weekly offs and
@@ -88,10 +105,12 @@ export function MusterGrid({
       `${d.dow} ${d.day} · ${which === "first" ? "first" : "second"} half`,
       view ? `${view.code} · ${view.label}` : cell ? "nothing recorded" : r.lastWorkingDay && d.date > r.lastWorkingDay ? "after last working day" : "before joining",
       cell?.marked ? `marked${cell.byName ? ` by ${cell.byName}` : ""}` : view ? "automatic" : "",
+      cell?.notice ? "notice period" : "",
       cell?.note,
     ]
       .filter(Boolean)
       .join(" · ");
+    const style = { ...(view && { background: view.color, color: textOn(view.color) }), ...(cell?.notice && { boxShadow: NOTICE_BAND[which] }) };
     const body = (
       <span
         className={cn(
@@ -100,7 +119,7 @@ export function MusterGrid({
           !view && (cell ? "border border-line bg-white" : "bg-[repeating-linear-gradient(135deg,transparent_0_4px,var(--color-line)_4px_5px)]"),
           d.today && "outline-2 outline-offset-0 outline-brand-500",
         )}
-        style={view ? { background: view.color, color: textOn(view.color) } : undefined}
+        style={style}
       >
         {/* 4-letter codes (HLOP, Comp) step down a size so they fit the narrowest cells. */}
         {view && <span className={cn(view.code.length > 3 && "text-[0.82em]")}>{view.code}</span>}
@@ -207,11 +226,16 @@ export function MusterGrid({
                 <th
                   scope="rowgroup"
                   rowSpan={2}
-                  title={[r.name, r.designation, r.lastWorkingDay ? `Last working day ${fmtDate(r.lastWorkingDay)}` : "", r.special ? `Special policy: ${r.special}` : ""].filter(Boolean).join(" · ")}
+                  title={[r.name, r.designation, r.lastWorkingDay ? `Last working day ${fmtDate(r.lastWorkingDay)}` : "", hasNotice(r) ? "Notice period this month" : "", r.special ? `Special policy: ${r.special}` : ""].filter(Boolean).join(" · ")}
                   className="sticky left-0 z-10 border border-line bg-white px-1.5 text-left font-normal group-hover:bg-brand-50"
                 >
                   <span className="flex min-w-0 items-center gap-1">
                     <span className="truncate text-[clamp(9px,0.8cqw,12.5px)] leading-tight font-bold text-brand-700 uppercase">{r.name}</span>
+                    {hasNotice(r) && (
+                      <span aria-label="Notice period" className="shrink-0 rounded-[3px] border border-[#F59E0B] bg-warning-bg px-0.5 text-[clamp(6px,0.55cqw,9px)] leading-tight font-bold text-warning">
+                        NP
+                      </span>
+                    )}
                     {r.special && (
                       <span aria-label="Special policy" className="shrink-0 rounded-[3px] bg-[#7C3AED] px-0.5 text-[clamp(6px,0.55cqw,9px)] leading-tight font-bold text-white">
                         SP

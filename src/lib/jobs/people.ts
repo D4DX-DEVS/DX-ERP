@@ -10,8 +10,9 @@ import { BANK_PROOF_TYPES } from "@/app/(app)/staff/_lib/bank";
 import { missingForCertificate, profileCompletion } from "@/app/(app)/staff/_lib/completion";
 import { notifyBatch, type BatchedNotification } from "./batch";
 import type { Job } from "./registry";
+import { EXITED_STATUS_KEYS } from "@/lib/staff-status";
 
-const EXITED = ["resigned", "terminated", "inactive"];
+const EXITED = EXITED_STATUS_KEYS;
 /** Employees, trainees and interns who have not left. */
 const activeStaff = () => and(inList(User.personType, PERSON_TYPES), notInList(User.status, EXITED));
 

@@ -1,6 +1,7 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Check, Download } from "lucide-react";
+import { Check, Download, Printer } from "lucide-react";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { can, requirePagePermission } from "@/lib/auth/session";
 import { db } from "@/lib/db";
@@ -21,12 +22,12 @@ import { EmptyRow, TableWrap, THead, Th, Td, Tr } from "@/components/ui/table";
 import { ChipFilters, ClearFilters, FilterBar, SearchInput } from "@/components/ui/filters";
 import { Menu } from "@/components/ui/menu";
 import { Timeline, type TimelineItem } from "@/components/ui/timeline";
-import { PayslipEditDialog, PayslipPayDialog, RunWorkflowButtons } from "./run-actions";
+import { PayslipEditDialog, PayslipPayDialog, PayslipResyncButton, RunWorkflowButtons } from "./run-actions";
 
 export const metadata = { title: "Payroll run" };
 
 const FLAG_TEXT: Record<PayslipFlag["tone"], string> = { red: "text-danger", amber: "text-warning", blue: "text-brand-600" };
-const HISTORY_LABEL: Record<string, string> = { created: "Run created", recalculated: "Recalculated", lines_edited: "Payslip lines edited", verified: "Verified", returned: "Sent back to draft", approved: "Approved", paid: "Fully paid", cancelled: "Cancelled" };
+const HISTORY_LABEL: Record<string, string> = { created: "Run created", recalculated: "Recalculated", lines_edited: "Payslip edited", resynced: "Payslip re-synced with attendance", verified: "Verified", returned: "Sent back to draft", approved: "Approved", paid: "Fully paid", cancelled: "Cancelled" };
 
 export default async function PayrollRunPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<SearchParams> }) {
   const user = await requirePagePermission("payroll.view");
@@ -55,11 +56,22 @@ export default async function PayrollRunPage({ params, searchParams }: { params:
   const canPrepare = can(user, "payroll.prepare");
   const canApprove = can(user, "payroll.approve");
   const canPay = can(user, "payroll.pay");
-  const kindLabel = KIND_LABEL[run.kind];
+  const superAdmin = user.isSuperAdmin;
   const editable = run.status === "draft" && canPrepare;
+  // The super admin can still correct unpaid payslips of a verified or approved run.
+  const correctable = superAdmin && (run.status === "draft" || run.status === "verified" || run.status === "approved");
+  const title = run.kind === "all" ? "Payroll & stipends" : run.kind === "salary" ? "Payroll" : "Stipends";
   const monthInProgress = run.status === "draft" && today <= monthRange(run.period).to;
 
-  const rows = payslips.map((p) => ({ p, flags: payslipFlags(p) }));
+  // Salaries first, then stipends (an "all" run holds both, reported separately).
+  const rows = payslips.map((p) => ({ p, flags: payslipFlags(p) })).sort((a, b) => (a.p.kind === b.p.kind ? 0 : a.p.kind === "salary" ? -1 : 1));
+  const kinds = (["salary", "stipend"] as const)
+    .map((k) => {
+      const of = payslips.filter((p) => p.kind === k);
+      return { kind: k, count: of.length, net: round2(of.reduce((s, p) => s + p.net, 0)) };
+    })
+    .filter((k) => k.count > 0);
+  const grouped = kinds.length > 1;
   const exceptions = rows.filter((r) => r.flags.some((f) => f.tone !== "blue"));
   const show = param(sp, "show");
   const q = param(sp, "q").toLowerCase();
@@ -101,14 +113,17 @@ export default async function PayrollRunPage({ params, searchParams }: { params:
         title={
           <span className="flex flex-wrap items-center gap-3">
             <span>
-              {kindLabel === "Salary" ? "Payroll" : "Stipends"} · {periodLabel(run.period)}
+              {title} · {periodLabel(run.period)}
             </span>
             <StatusChip domain="payrollRun" value={run.status} />
           </span>
         }
-        description={`${run.runNo} · ${plural(run.totals.count, "payslip")} · ${run.workingDays} pay-basis days`}
+        description={`${run.runNo} · ${KIND_LABEL[run.kind]} · ${plural(run.totals.count, "payslip")} · ${run.workingDays} pay-basis days`}
         actions={
           <>
+            <a href={`/api/pdf/payroll/${id}`} target="_blank" rel="noopener" className={buttonClass("secondary")}>
+              <Printer className="size-4" aria-hidden /> Print report
+            </a>
             <Menu
               label="Export"
               trigger={
@@ -118,7 +133,18 @@ export default async function PayrollRunPage({ params, searchParams }: { params:
               }
               items={exportItems}
             />
-            <RunWorkflowButtons id={id} status={run.status} canPrepare={canPrepare} canApprove={canApprove} canPay={canPay} awaitingPayment={awaiting.length} netToPay={awaitingNet} today={today} />
+            <RunWorkflowButtons
+              id={id}
+              status={run.status}
+              canPrepare={canPrepare}
+              canApprove={canApprove}
+              canPay={canPay}
+              awaitingPayment={awaiting.length}
+              netToPay={awaitingNet}
+              today={today}
+              superAdmin={superAdmin}
+              paidCount={payslips.filter((p) => p.status === "paid").length}
+            />
           </>
         }
       />
@@ -144,7 +170,12 @@ export default async function PayrollRunPage({ params, searchParams }: { params:
       )}
 
       {monthInProgress && <Alert tone="warning" title="This month is not over yet.">Days after today are treated as payable. Recalculate just before verifying so the latest attendance and leave are used.</Alert>}
-      {(run.status === "approved" || run.status === "paid") && <Alert tone="info">Approved and paid runs are locked. Corrections have to be made through a new entry, not by editing this run.</Alert>}
+      {(run.status === "approved" || run.status === "paid") &&
+        (superAdmin && run.status === "approved" ? (
+          <Alert tone="info">Approved runs are locked for preparers. As super admin you can still correct unpaid payslips (paid days and one-off lines) with a reason, or re-sync them with the attendance sheet.</Alert>
+        ) : (
+          <Alert tone="info">Approved and paid runs are locked. Corrections have to be made through a new entry, not by editing this run.</Alert>
+        ))}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Gross earnings" value={inr(run.totals.gross)} sub={`${plural(payslips.length, "payslip")}${reimbursements > 0 ? ` · includes ${inr(reimbursements)} reimbursements` : ""}`} />
@@ -153,7 +184,10 @@ export default async function PayrollRunPage({ params, searchParams }: { params:
         <div className="flex min-w-0 flex-col rounded-[14px] bg-navy p-4 text-white sm:p-5">
           <span className="text-[13px] font-medium text-navy-soft">Net payable</span>
           <span className="mt-1 font-display text-[28px] leading-none font-semibold tabular">{inr(run.totals.net)}</span>
-          <span className="mt-2 text-xs text-navy-text">{run.status === "approved" ? `${inr(awaitingNet)} still to pay` : run.status === "paid" ? `Paid ${run.paidAt ? fmtDate(run.paidAt) : ""}` : "After approval"}</span>
+          <span className="mt-2 text-xs text-navy-text">
+            {grouped ? `${kinds.map((k) => `${k.kind === "salary" ? "Salaries" : "Stipends"} ${inr(k.net)}`).join(" · ")} · ` : ""}
+            {run.status === "approved" ? `${inr(awaitingNet)} still to pay` : run.status === "paid" ? `Paid ${run.paidAt ? fmtDate(run.paidAt) : ""}` : "After approval"}
+          </span>
         </div>
       </div>
 
@@ -185,8 +219,19 @@ export default async function PayrollRunPage({ params, searchParams }: { params:
             </THead>
             <tbody>
               {shown.length === 0 && <EmptyRow colSpan={8}>{rows.length === 0 ? "This run has no payslips." : "No payslips match these filters."}</EmptyRow>}
-              {shown.map(({ p, flags }) => (
-                <Tr key={p._id} href={`/payslips/${p._id}`}>
+              {shown.map(({ p, flags }, i) => (
+                <Fragment key={p._id}>
+                {grouped && (i === 0 || shown[i - 1].p.kind !== p.kind) && (
+                  <tr className="bg-field">
+                    <td colSpan={8} className="px-4 py-2 text-[13px] font-semibold text-ink-2">
+                      {p.kind === "salary" ? "Salaries" : "Stipends"}
+                      <span className="ml-2 font-normal text-muted">
+                        {plural(kinds.find((k) => k.kind === p.kind)?.count ?? 0, "payslip")} · net {inr(kinds.find((k) => k.kind === p.kind)?.net ?? 0)}
+                      </span>
+                    </td>
+                  </tr>
+                )}
+                <Tr href={`/payslips/${p._id}`}>
                   <Td>
                     <div className="font-semibold">{p.snapshot.name}</div>
                     <div className="text-xs text-muted">
@@ -196,6 +241,7 @@ export default async function PayrollRunPage({ params, searchParams }: { params:
                   </Td>
                   <Td align="right" className="whitespace-nowrap">
                     {p.payableDays} / {p.workingDays}
+                    {p.override && <div className="text-xs font-semibold text-brand-600">corrected</div>}
                   </Td>
                   <Td align="right">{inr(p.gross, true)}</Td>
                   <Td align="right">{p.totalDeductions ? inr(p.totalDeductions, true) : "—"}</Td>
@@ -218,14 +264,22 @@ export default async function PayrollRunPage({ params, searchParams }: { params:
                   </Td>
                   <Td align="right">
                     <div className="flex items-center justify-end gap-1.5">
-                      {editable && p.status === "draft" && (
-                        <PayslipEditDialog
-                          id={p._id}
-                          name={p.snapshot.name}
-                          earnings={p.earnings.filter((l) => l.source === "manual").map((l) => ({ name: l.name, amount: String(l.amount) }))}
-                          deductions={p.deductions.filter((l) => l.source === "manual").map((l) => ({ name: l.name, amount: String(l.amount) }))}
-                          remarks={p.remarks ?? ""}
-                        />
+                      {((editable && p.status === "draft") || (correctable && (p.status === "draft" || p.status === "approved"))) && (
+                        <>
+                          <PayslipEditDialog
+                            id={p._id}
+                            name={p.snapshot.name}
+                            earnings={p.earnings.filter((l) => l.source === "manual").map((l) => ({ name: l.name, amount: String(l.amount) }))}
+                            deductions={p.deductions.filter((l) => l.source === "manual").map((l) => ({ name: l.name, amount: String(l.amount) }))}
+                            remarks={p.remarks ?? ""}
+                            superAdmin={superAdmin}
+                            draft={run.status === "draft"}
+                            workingDays={p.workingDays}
+                            payableDays={p.payableDays}
+                            override={p.override ? { payableDays: p.override.payableDays, byName: p.override.byName, reason: p.override.reason } : null}
+                          />
+                          {p.override && <PayslipResyncButton id={p._id} />}
+                        </>
                       )}
                       {run.status === "approved" && canPay && p.status === "approved" && <PayslipPayDialog id={p._id} name={p.snapshot.name} net={p.net} today={today} />}
                       <Link href={`/payslips/${p._id}`} className="text-[13px] font-semibold text-brand-600 hover:text-brand-800">
@@ -234,6 +288,7 @@ export default async function PayrollRunPage({ params, searchParams }: { params:
                     </div>
                   </Td>
                 </Tr>
+                </Fragment>
               ))}
             </tbody>
           </TableWrap>

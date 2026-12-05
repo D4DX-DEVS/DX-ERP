@@ -26,11 +26,11 @@ export default async function MyIdCardPage() {
       .from(IdCard)
       .where(and(eq(IdCard.user, user.id), eq(IdCard.status, "active")))
       .limit(1),
-    db().select({ photo: User.photo }).from(User).where(eq(User._id, user.id)).limit(1),
+    db().select({ photo: User.photo, employeeId: User.employeeId }).from(User).where(eq(User._id, user.id)).limit(1),
     getSettings(),
   ]);
   const pdf = card ? `/api/id-card/${card.token}` : "";
-  const view = card ? cardView({ ...card, photo: card.photo ?? publicPhoto(me?.photo) }, settings) : null;
+  const view = card ? cardView({ ...card, employeeId: me?.employeeId, photo: card.photo ?? publicPhoto(me?.photo) }, settings) : null;
 
   return (
     <PageBody>

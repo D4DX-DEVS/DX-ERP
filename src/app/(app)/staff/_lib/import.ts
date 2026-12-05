@@ -4,10 +4,15 @@ import type { CurrentUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { Department, Designation, User } from "@/lib/models";
 import { todayKey } from "@/lib/time";
-import { DEFAULT_EMPLOYMENT_TYPE, DEFAULT_ROLE_FOR, EMPLOYMENT_TYPE_KEYS, type NewPersonType } from "./constants";
+import type { WorkType } from "@/lib/models";
+import { DEFAULT_ROLE_FOR, personTypeFor, TIME_TYPE_KEYS, WORK_TYPE_KEYS, workTypeLabel, type NewPersonType } from "./constants";
 import { roleOptionsFor, superAdminEmail, type NewPerson } from "./person";
+import { EXITED_STATUS_KEYS } from "@/lib/staff-status";
 
-export const IMPORT_COLUMNS = ["name", "email", "personType", "role", "department", "designation", "employmentType", "joiningDate", "phone", "reportingManagerEmail"] as const;
+export const IMPORT_COLUMNS = ["name", "email", "workType", "role", "department", "designation", "employmentType", "joiningDate", "phone", "reportingManagerEmail"] as const;
+
+/** Older spellings accepted in the work type column (the former person types and employment types). */
+const WORK_TYPE_ALIASES: Record<string, WorkType> = { employee: "permanent", full_time: "permanent", internship: "intern" };
 export const MAX_IMPORT_ROWS = 500;
 
 const cell = z.string().max(300).optional();
@@ -18,7 +23,7 @@ export const importSchema = z.object({
       z.object({
         name: cell,
         email: cell,
-        personType: cell,
+        workType: cell,
         role: cell,
         department: cell,
         designation: cell,
@@ -86,7 +91,7 @@ export async function analyseImport(user: CurrentUser, rows: ImportRowInput[]): 
   ]);
   const existing = new Set(users.map((u) => u.email.toLowerCase()));
   const managers = new Map(
-    users.filter((u) => u.personType !== "admin" && !["resigned", "terminated", "inactive"].includes(u.status)).map((u) => [u.email.toLowerCase(), u._id]),
+    users.filter((u) => u.personType !== "admin" && !EXITED_STATUS_KEYS.includes(u.status)).map((u) => [u.email.toLowerCase(), u._id]),
   );
   const deptByName = new Map<string, string>();
   for (const d of departments) {
@@ -112,7 +117,7 @@ export async function analyseImport(user: CurrentUser, rows: ImportRowInput[]): 
     const v = (s?: string) => (s ?? "").trim();
     const name = v(raw.name);
     const email = v(raw.email).toLowerCase();
-    const typeRaw = v(raw.personType).toLowerCase();
+    const typeRaw = v(raw.workType).toLowerCase().replace(/[\s-]+/g, "_");
     const roleRaw = v(raw.role);
     const deptRaw = v(raw.department);
     const desigRaw = v(raw.designation);
@@ -130,11 +135,16 @@ export async function analyseImport(user: CurrentUser, rows: ImportRowInput[]): 
     else if (seen.has(email)) issues.push(`Duplicate of row ${seen.get(email)} in this file`);
     if (email && !seen.has(email)) seen.set(email, line);
 
-    let personType: NewPersonType = "employee";
-    if (typeRaw) {
-      if (typeRaw === "employee" || typeRaw === "trainee" || typeRaw === "intern") personType = typeRaw;
-      else issues.push(`Unknown person type "${raw.personType?.trim()}"`);
+    // Work type column; a legacy employment type of contract / consultant / trainee / internship also sets it.
+    const empKey = v(raw.employmentType).toLowerCase().replace(/[\s-]+/g, "_");
+    let workType: WorkType = "permanent";
+    const typeKey = typeRaw || (empKey && !TIME_TYPE_KEYS.includes(empKey) ? empKey : "");
+    if (typeKey) {
+      const key = WORK_TYPE_KEYS.includes(typeKey) ? (typeKey as WorkType) : WORK_TYPE_ALIASES[typeKey];
+      if (key) workType = key;
+      else issues.push(`Unknown work type "${(typeRaw ? raw.workType : raw.employmentType)?.trim()}"`);
     }
+    const personType: NewPersonType = personTypeFor(workType);
 
     let role = roleByLabel.get(DEFAULT_ROLE_FOR[personType]) ?? DEFAULT_ROLE_FOR[personType];
     if (roleRaw) {
@@ -156,12 +166,9 @@ export async function analyseImport(user: CurrentUser, rows: ImportRowInput[]): 
       if (!designation) issues.push(`Unknown designation "${desigRaw}"`);
     }
 
-    let employmentType = DEFAULT_EMPLOYMENT_TYPE[personType];
-    if (empRaw) {
-      const key = empRaw.toLowerCase().replace(/[\s-]+/g, "_");
-      if (EMPLOYMENT_TYPE_KEYS.includes(key)) employmentType = key;
-      else issues.push(`Unknown employment type "${empRaw}"`);
-    }
+    let employmentType = "full_time";
+    if (empRaw && TIME_TYPE_KEYS.includes(empKey)) employmentType = empKey;
+    else if (empRaw && typeRaw) issues.push(`Unknown time type "${empRaw}" (use full_time or part_time)`);
 
     let joiningDate: string | undefined;
     if (joinRaw) {
@@ -182,7 +189,7 @@ export async function analyseImport(user: CurrentUser, rows: ImportRowInput[]): 
       line,
       name,
       email,
-      personType: typeRaw || "employee",
+      personType: workTypeLabel(workType),
       role: roleRaw || role,
       department: deptRaw,
       designation: desigRaw,
@@ -198,13 +205,14 @@ export async function analyseImport(user: CurrentUser, rows: ImportRowInput[]): 
             email,
             phone: phone || undefined,
             personType,
+            workType,
             role,
             department,
             designation,
             employmentType,
             joiningDate: joiningDate ?? today,
             reportingManager,
-            internship: personType === "employee" ? undefined : { startDate: joiningDate ?? today, stipend: { eligible: false, amount: 0, period: "monthly" } },
+            internship: personType === "employee" ? undefined : { startDate: joiningDate ?? today },
             accountActive: false,
           }
         : null,

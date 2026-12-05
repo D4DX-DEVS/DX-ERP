@@ -74,7 +74,8 @@ export function buildNav({ user, isManager, isMentor, badges }: NavContext): Nav
 
   const people: NavItem[] = [];
   if (can(user, "staff.view")) people.push(item("staff", "Staff", "/staff", "staff"));
-  if (canAny(user, ["staff.view", "interns.manage", "interns.review"]) || isMentor) people.push(item("interns", "Interns & trainees", "/interns", "interns"));
+  // Staff viewers find interns and trainees on the Staff page; the separate list stays for mentors and reviewers without it.
+  else if (canAny(user, ["interns.manage", "interns.review"]) || isMentor) people.push(item("interns", "Interns & trainees", "/interns", "interns"));
   if (people.length) sections.push({ label: "People", items: people });
 
   const time: NavItem[] = [];

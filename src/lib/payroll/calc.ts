@@ -31,6 +31,7 @@
  *
  * Stipend payslip (kind "stipend")
  *  - Monthly stipend = amount × payable / pay-basis days; a one-time stipend is the full amount, paid once.
+ *  - Fixed deductions set with the stipend apply as they do on a salary.
  *  - The stipend is the "basic" for any percentage component that applies to the person type.
  *
  * Totals: gross = Σ earnings, deductions = Σ deductions, net = gross − deductions, never negative
@@ -225,7 +226,7 @@ export function computePay(input: PayInput): PayResult {
 
   // --- deductions ----------------------------------------------------------------------------------
   if (counts.payableDays > 0) {
-    if (kind === "salary" && input.salary) {
+    if (input.salary) {
       input.salary.deductions.forEach((d, i) => {
         if (d.amount > 0) deductions.push(auto(`deduction:${i}`, d.name, round2(d.amount)));
       });
@@ -289,8 +290,10 @@ export function payslipFlags(p: {
   snapshot: { bankAccount?: string };
   earnings: PayLine[];
   deductions: PayLine[];
+  override?: { payableDays: number } | null;
 }): PayslipFlag[] {
   const flags: PayslipFlag[] = [];
+  if (p.override) flags.push({ label: "Paid days corrected", tone: "blue" });
   if (p.lopDays > 0) flags.push({ label: `${p.lopDays} ${p.lopDays === 1 ? "day" : "days"} LOP`, tone: "amber" });
   if (p.lopDays === 0 && p.payableDays < p.workingDays) flags.push({ label: "Prorated", tone: "amber" });
   if (p.totalDeductions > p.gross) flags.push({ label: "Deductions exceed pay", tone: "red" });

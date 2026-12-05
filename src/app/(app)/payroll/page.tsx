@@ -7,7 +7,8 @@ import { monthParam, pageParam, PAGE_SIZE, param, sortParam, type SearchParams, 
 import { inr, plural, round2 } from "@/lib/format";
 import { fmtDate, monthKey } from "@/lib/time";
 import { KIND_LABEL, periodLabel } from "@/lib/payroll/constants";
-import { PageBody, PageHeader, StatCard } from "@/components/ui/page";
+import { peopleWithoutPay } from "@/lib/payroll/load";
+import { Alert, PageBody, PageHeader, StatCard } from "@/components/ui/page";
 import { Card } from "@/components/ui/card";
 import { Chip, StatusChip } from "@/components/ui/chip";
 import { EmptyRow, TableWrap, THead, Th, Td, Tr } from "@/components/ui/table";
@@ -38,12 +39,14 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
   const status = param(sp, "status");
   const period = monthParam(sp, "period");
   const filter = and(
-    kind === "salary" || kind === "stipend" ? eq(PayrollRun.kind, kind) : undefined,
+    kind === "salary" || kind === "stipend" || kind === "all" ? eq(PayrollRun.kind, kind) : undefined,
     (STATUSES as readonly string[]).includes(status) ? eq(PayrollRun.status, status as (typeof STATUSES)[number]) : undefined,
     period ? eq(PayrollRun.period, period) : undefined,
   );
 
-  const [rows, total, latest, awaitingApproval, awaitingPayment, advances] = await Promise.all([
+  const prepare = can(user, "payroll.prepare");
+  const current = monthKey();
+  const [rows, total, latest, awaitingApproval, awaitingPayment, advances, missingPay] = await Promise.all([
     db()
       .select({
         _id: PayrollRun._id,
@@ -65,27 +68,41 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
     db().select({ totals: PayrollRun.totals }).from(PayrollRun).where(eq(PayrollRun.status, "verified")),
     db().select({ totals: PayrollRun.totals }).from(PayrollRun).where(eq(PayrollRun.status, "approved")),
     db().select({ amount: SalaryAdvance.amount, recovered: SalaryAdvance.recovered }).from(SalaryAdvance).where(eq(SalaryAdvance.status, "open")),
+    prepare ? peopleWithoutPay(current) : Promise.resolve([]),
   ]);
   const approvalNet = awaitingApproval.reduce((s, r) => s + r.totals.net, 0);
   const paymentNet = awaitingPayment.reduce((s, r) => s + r.totals.net, 0);
   const advanceBalance = round2(advances.reduce((s, a) => s + (a.amount - a.recovered), 0));
   const hasFilters = Boolean(kind || status || period);
-  const prepare = can(user, "payroll.prepare");
-  const current = monthKey();
 
   return (
     <PageBody>
       <PageHeader
         overline="Finance · restricted to HR, Finance & Management"
         title="Payroll & stipends"
-        actions={prepare ? <NewRunDialog defaultPeriod={current} maxPeriod={current} /> : undefined}
+        actions={prepare ? <NewRunDialog defaultPeriod={current} maxPeriod={current} missingPay={missingPay} /> : undefined}
       />
       <LinkTabs
         items={[
           { href: "/payroll", label: "Runs", active: true },
+          { href: "/payroll/staff", label: "Staff pay" },
           { href: "/payroll/advances", label: "Salary advances" },
         ]}
       />
+      {missingPay.length > 0 && (
+        <Alert tone="warning" title={`Pay not set for ${plural(missingPay.length, "person", "people")}.`}>
+          Payroll runs can&apos;t be created until every current staff member has a salary or stipend (or is marked unpaid):{" "}
+          {missingPay.slice(0, 6).map((m, i) => (
+            <span key={m.userId}>
+              {i > 0 && ", "}
+              <Link href={`/staff/${m.userId}/edit#pay`} className="font-semibold underline underline-offset-2">
+                {m.name}
+              </Link>
+            </span>
+          ))}
+          {missingPay.length > 6 && <> and {missingPay.length - 6} more — see <Link href="/payroll/staff?pay=missing" className="font-semibold underline underline-offset-2">Staff pay</Link></>}.
+        </Alert>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Latest run" value={latest[0] && !hasFilters ? periodLabel(latest[0].period) : "—"} sub={latest[0] && !hasFilters ? `${KIND_LABEL[latest[0].kind]} · ${statusLabel("payrollRun", latest[0].status)}` : "No runs yet"} />
@@ -97,7 +114,16 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
       <Card>
         <div className="flex flex-col gap-3 border-b border-line-soft p-4">
           <FilterBar>
-            <SelectFilter param="kind" allLabel="Salary & stipend" label="Kind" options={[{ value: "salary", label: "Salary" }, { value: "stipend", label: "Stipend" }]} />
+            <SelectFilter
+              param="kind"
+              allLabel="Any kind"
+              label="Kind"
+              options={[
+                { value: "all", label: "Salary & stipend" },
+                { value: "salary", label: "Salary" },
+                { value: "stipend", label: "Stipend" },
+              ]}
+            />
             <SelectFilter param="status" allLabel="All statuses" label="Status" options={STATUSES.map((s) => ({ value: s, label: statusLabel("payrollRun", s) }))} />
             <DateFilter param="period" label="Month" type="month" />
             <SortSelect options={sort.options} />
@@ -128,7 +154,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
                 </Td>
                 <Td className="font-semibold whitespace-nowrap">{periodLabel(r.period)}</Td>
                 <Td>
-                  <Chip tone={r.kind === "salary" ? "blue" : "purple"} dot={false} size="sm">
+                  <Chip tone={r.kind === "salary" ? "blue" : r.kind === "stipend" ? "purple" : "green"} dot={false} size="sm">
                     {KIND_LABEL[r.kind]}
                   </Chip>
                 </Td>

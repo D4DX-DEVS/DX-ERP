@@ -23,6 +23,7 @@ import { eqIgnoreCase, jsonPush } from "@/lib/sql";
 import { todayKey } from "@/lib/time";
 import { isObjectId, zs } from "@/lib/validation";
 import { adviseRotationForUser } from "@/lib/vault/service";
+import { EXITED_STATUS_KEYS } from "@/lib/staff-status";
 
 function fieldError(field: string, message: string): never {
   throw new ActionError(message, { [field]: message });
@@ -258,7 +259,7 @@ export async function setLoginAccess(id: string, enabled: boolean): Promise<Acti
     if (enabled) {
       const settings = await getSettings();
       const status = target.status;
-      if (["resigned", "terminated", "inactive"].includes(status) || settings.employmentStatuses.find((s) => s.key === status)?.category === "exited") {
+      if (EXITED_STATUS_KEYS.includes(status) || settings.employmentStatuses.find((s) => s.key === status)?.category === "exited") {
         throw new ActionError("Change the employment status first — people who have left can't sign in.");
       }
     }

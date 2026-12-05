@@ -3,6 +3,7 @@ import { and, asc, eq, or } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { Department, Designation, User, type Id } from "@/lib/models";
 import { inList, jsonPath, notInList } from "@/lib/sql";
+import { EXITED_STATUS_KEYS } from "@/lib/staff-status";
 
 export interface PersonOption {
   id: string;
@@ -14,7 +15,7 @@ export interface PersonOption {
   photo?: string;
 }
 
-const EXITED = ["resigned", "terminated", "inactive"];
+const EXITED = EXITED_STATUS_KEYS;
 
 /**
  * Lightweight list of people for pickers (assignees, approvers, owners). Contains no

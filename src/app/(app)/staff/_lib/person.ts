@@ -5,7 +5,7 @@ import { z } from "zod";
 import { ActionError } from "@/lib/actions";
 import { audit } from "@/lib/audit";
 import { can, requestMeta, type CurrentUser } from "@/lib/auth/session";
-import { ID_PREFIX, nextNumber } from "@/lib/counters";
+import { nextStaffCode, staffCode } from "@/lib/counters";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import {
@@ -25,7 +25,9 @@ import {
   type LifecycleType,
   type MoneyLine,
   type OnboardingStep,
+  type PayKind,
   type SalaryStructure,
+  type WorkType,
 } from "@/lib/models";
 import { notify } from "@/lib/notify";
 import { assignableRoles } from "@/lib/rbac/roles";
@@ -33,12 +35,13 @@ import { getSettings } from "@/lib/settings";
 import { eqIgnoreCase, inList } from "@/lib/sql";
 import { todayKey } from "@/lib/time";
 import { zs } from "@/lib/validation";
-import { AUTO_ONBOARDING_KEY, DEFAULT_EMPLOYMENT_TYPE, EMPLOYMENT_TYPE_KEYS, ONBOARDING_STEPS, type NewPersonType } from "./constants";
+import { AUTO_ONBOARDING_KEY, ONBOARDING_STEPS, PAY_KIND_OPTIONS, personTypeFor, TIME_TYPE_KEYS, WORK_TYPE_KEYS, type NewPersonType } from "./constants";
 import { BANK_CATEGORY, BANK_FILE_CATEGORY } from "./bank";
 import { missingRequired } from "./documents";
 import { EDUCATION_CATEGORY, EDUCATION_FILE_CATEGORY } from "./education";
+import { EXITED_STATUS_KEYS } from "@/lib/staff-status";
 
-const EXITED = ["resigned", "terminated", "inactive"];
+const EXITED = EXITED_STATUS_KEYS;
 
 /** The reserved super admin email (never usable by a staff record). Null when the env var is unset. */
 export function superAdminEmail(): string | null {
@@ -206,8 +209,9 @@ export function parseMoneyLines(names: unknown, amounts: unknown, label: string)
   return out;
 }
 
-export function buildSalary(input: { basic: number; allowances: MoneyLine[]; deductions: MoneyLine[]; effectiveFrom?: string }): SalaryStructure {
+export function buildSalary(input: { kind?: PayKind; basic: number; allowances: MoneyLine[]; deductions: MoneyLine[]; effectiveFrom?: string }): SalaryStructure {
   return {
+    kind: input.kind ?? "salary",
     basic: Math.round(input.basic * 100) / 100,
     allowances: input.allowances,
     deductions: input.deductions,
@@ -215,11 +219,43 @@ export function buildSalary(input: { basic: number; allowances: MoneyLine[]; ded
   };
 }
 
+/** Pay as chosen in the forms: salary / stipend / unpaid and the amount per month. */
+export interface PayInput {
+  kind: PayKind;
+  monthly: number;
+  effectiveFrom?: string;
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * The salary record for a pay choice. The monthly amount is the gross: a salary keeps its allowances and deductions
+ * (the breakdown is revised on the Salary tab) and its basic becomes the rest; a stipend is the amount itself.
+ */
+export function salaryFor(pay: PayInput, current?: SalaryStructure | null): SalaryStructure {
+  const effectiveFrom = pay.effectiveFrom;
+  if (pay.kind === "unpaid") return { kind: "unpaid", basic: 0, allowances: [], deductions: [], effectiveFrom };
+  const sameKind = current && (current.kind ?? "salary") === pay.kind;
+  if (pay.kind === "stipend") return { kind: "stipend", basic: round2(pay.monthly), allowances: [], deductions: sameKind ? current.deductions : [], effectiveFrom };
+  const allowances = sameKind ? current.allowances : [];
+  const extra = allowances.reduce((sum, l) => sum + l.amount, 0);
+  if (pay.monthly < extra) {
+    throw new ActionError(`The monthly salary can't be below the allowances (${extra}). Revise the breakdown on the Salary tab.`, { payMonthly: "Below the allowances" });
+  }
+  return { kind: "salary", basic: round2(pay.monthly - extra), allowances, deductions: sameKind ? current.deductions : [], effectiveFrom };
+}
+
+/** The internship's legacy stipend fields, kept in step with the pay (internship pages and old reports read them). */
+export function stipendMirror(salary: SalaryStructure): Internship["stipend"] {
+  return { eligible: salary.kind === "stipend" && salary.basic > 0, amount: salary.kind === "stipend" ? salary.basic : 0, period: "monthly" };
+}
+
+/** Optional pay kind from a form. */
+export const optPayKind = z.preprocess((v) => (v === "" || v == null ? undefined : v), z.enum(PAY_KIND_OPTIONS.map((o) => o.value) as [PayKind, ...PayKind[]]).optional());
+
 /* ------------------------------------------------------------------ */
 /* Create                                                              */
 /* ------------------------------------------------------------------ */
-
-const optPeriod = z.preprocess((v) => (v === "" || v == null ? undefined : v), z.enum(["monthly", "one_time"]).default("monthly"));
 
 /** Optional gender: male or female only. */
 export const optGender = z.preprocess(
@@ -237,7 +273,7 @@ export const createPersonSchema = z.object({
   dob: zs.optDate(),
   gender: optGender,
   bloodGroup: zs.optText(5),
-  personType: z.enum(["employee", "trainee", "intern"], { error: "Choose a person type" }),
+  workType: z.enum(WORK_TYPE_KEYS as [WorkType, ...WorkType[]], { error: "Choose a work type" }),
   role: zs.text("Role", 60),
   department: zs.optId(),
   designation: zs.optId(),
@@ -257,11 +293,9 @@ export const createPersonSchema = z.object({
   course: zs.optText(150),
   mentor: zs.optId(),
   assignedRole: zs.optText(100),
-  stipendEligible: zs.bool(),
-  stipendAmount: zs.optNum({ min: 0 }),
-  stipendPeriod: optPeriod,
-  salaryBasic: zs.optNum({ min: 0 }),
-  salaryEffectiveFrom: zs.optDate(),
+  payKind: optPayKind,
+  payMonthly: zs.optNum({ min: 0, max: 100_000_000 }),
+  payEffectiveFrom: zs.optDate(),
   loginAccess: zs.bool(),
 });
 
@@ -275,9 +309,12 @@ export interface NewPerson {
   gender?: Gender;
   bloodGroup?: string;
   personType: NewPersonType;
+  /** Permanent / contract / consultant (employees), trainee or intern; defaults from the person type. */
+  workType?: WorkType;
   role: string;
   department?: string;
   designation?: string;
+  /** Time type: full_time (default) or part_time. */
   employmentType?: string;
   joiningDate?: string;
   contractStart?: string;
@@ -298,10 +335,19 @@ export interface NewPerson {
     course?: string;
     mentor?: string;
     assignedRole?: string;
-    stipend: { eligible: boolean; amount: number; period: "monthly" | "one_time" };
   };
-  salary?: SalaryStructure;
+  /** Salary / stipend / unpaid; left out = not set yet (payroll asks for it before the first run). */
+  pay?: PayInput;
   accountActive: boolean;
+}
+
+/** Validated work type (matching the person type) and time type of a new person. */
+function personTypes(p: NewPerson): { workType: WorkType; employmentType: string } {
+  const workType: WorkType = p.workType ?? (p.personType === "employee" ? "permanent" : p.personType);
+  if (personTypeFor(workType) !== p.personType) throw new ActionError("The work type doesn't match the person type.", { workType: "Invalid" });
+  const employmentType = p.employmentType || "full_time";
+  if (!TIME_TYPE_KEYS.includes(employmentType)) throw new ActionError("Choose full-time or part-time.", { employmentType: "Invalid" });
+  return { workType, employmentType };
 }
 
 function isActiveStaff(u: { personType: string; status: string }): boolean {
@@ -319,17 +365,25 @@ export function contractPeriod(start: string | undefined, end: string | undefine
 }
 
 /** Builds the user row (checklist, joined event, internship, initial salary) for an already validated person. */
-function buildPersonRow(actor: CurrentUser, p: NewPerson, employeeId: string, email: string, employmentType: string, designationName: string | undefined): typeof User.$inferInsert & { _id: Id } {
+function buildPersonRow(
+  actor: CurrentUser,
+  p: NewPerson,
+  employeeId: string,
+  email: string,
+  types: { workType: WorkType; employmentType: string },
+  designationName: string | undefined,
+): typeof User.$inferInsert & { _id: Id } {
   const today = todayKey();
   const joiningDate = p.joiningDate;
   const contract = contractPeriod(p.contractStart, p.contractEnd, joiningDate);
   const mentorId = p.internship?.mentor;
+  const salary = p.pay ? salaryFor({ ...p.pay, effectiveFrom: p.pay.effectiveFrom ?? joiningDate }) : undefined;
   let internship: Internship | undefined;
   if (p.personType !== "employee") {
     const startDate = p.internship?.startDate ?? joiningDate;
     const endDate = p.internship?.endDate;
     if (startDate && endDate && endDate < startDate) throw new ActionError("End date must be after the start date.", { internEndDate: "Must be after start" });
-    const stipend = p.internship?.stipend ?? { eligible: false, amount: 0, period: "monthly" as const };
+    const stipend = salary ? stipendMirror(salary) : { eligible: false, amount: 0, period: "monthly" as const };
     internship = {
       startDate,
       endDate,
@@ -359,7 +413,8 @@ function buildPersonRow(actor: CurrentUser, p: NewPerson, employeeId: string, em
     isSuperAdmin: false,
     department: p.department,
     designation: p.designation,
-    employmentType,
+    workType: types.workType,
+    employmentType: types.employmentType,
     joiningDate,
     contractStart: contract.start,
     contractEnd: contract.end,
@@ -375,8 +430,8 @@ function buildPersonRow(actor: CurrentUser, p: NewPerson, employeeId: string, em
     gender: p.gender,
     bloodGroup: p.bloodGroup,
     internship,
-    salary: p.salary,
-    salaryHistory: p.salary ? [{ ...p.salary, _id: newId(), note: "Initial salary", by: actor._id, byName: actor.name, at: now }] : [],
+    salary,
+    salaryHistory: salary ? [{ ...salary, _id: newId(), note: `Initial ${salary.kind === "stipend" ? "stipend" : salary.kind === "unpaid" ? "pay (unpaid)" : "salary"}`, by: actor._id, byName: actor.name, at: now }] : [],
     onboarding: ONBOARDING_STEPS.map((s) => {
       const done =
         s.key === "record_created" ||
@@ -414,8 +469,7 @@ export async function createPersonRecord(actor: CurrentUser, input: NewPerson): 
   const allowed = new Set((await roleOptionsFor(actor)).map((r) => r.key));
   if (!allowed.has(p.role)) throw new ActionError("You can't assign this role.", { role: "Role not allowed" });
 
-  const employmentType = p.employmentType || DEFAULT_EMPLOYMENT_TYPE[p.personType];
-  if (!EMPLOYMENT_TYPE_KEYS.includes(employmentType)) throw new ActionError("Choose a valid employment type.", { employmentType: "Invalid" });
+  const types = personTypes(p);
 
   const mentorId = p.internship?.mentor;
   const personById = (id: Id) =>
@@ -433,8 +487,8 @@ export async function createPersonRecord(actor: CurrentUser, input: NewPerson): 
 
   const internLike = p.personType !== "employee";
   // Built first (it validates the internship dates) so a validation error doesn't use up an employee number.
-  const row = buildPersonRow(actor, p, "", email, employmentType, desig?.name);
-  row.employeeId = await nextNumber(p.personType, ID_PREFIX[p.personType], 4);
+  const row = buildPersonRow(actor, p, "", email, types, desig?.name);
+  row.employeeId = await nextStaffCode(p.personType, p.joiningDate);
   const [doc] = await db().insert(User).values(row).returning({ _id: User._id, name: User.name, employeeId: User.employeeId });
 
   await audit(actor, {
@@ -492,9 +546,8 @@ export async function createPeopleBulk(actor: CurrentUser, people: NewPerson[]):
   const rows = people.map((p) => {
     const type = p.personType;
     next[type] += 1;
-    const employeeId = `${ID_PREFIX[type]}${String(next[type]).padStart(4, "0")}`;
-    const employmentType = p.employmentType || DEFAULT_EMPLOYMENT_TYPE[type];
-    return buildPersonRow(actor, p, employeeId, p.email.trim().toLowerCase(), employmentType, p.designation ? designationName.get(p.designation) : undefined);
+    const employeeId = staffCode(type, next[type], p.joiningDate);
+    return buildPersonRow(actor, p, employeeId, p.email.trim().toLowerCase(), personTypes(p), p.designation ? designationName.get(p.designation) : undefined);
   });
 
   await batchInsert(User, rows);

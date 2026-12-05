@@ -385,6 +385,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     { key: "resigned", label: "Resigned", tone: "gray", category: "exited" },
     { key: "terminated", label: "Terminated", tone: "red", category: "exited" },
     { key: "inactive", label: "Inactive", tone: "gray", category: "inactive" },
+    { key: "internship_completed", label: "Internship completed", tone: "green", category: "exited" },
   ],
   documentCategories: [
     { key: "passport_photo", label: "Passport size photo", required: true, appliesTo: ["employee", "trainee", "intern"], hasExpiry: false, confidential: false },

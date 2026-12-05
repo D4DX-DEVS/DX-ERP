@@ -37,7 +37,7 @@ import { getSettings } from "@/lib/settings";
 import { addDays, diffDays, fmtDate } from "@/lib/time";
 import { isObjectId, zs } from "@/lib/validation";
 import { adviseRotationForUser } from "@/lib/vault/service";
-import { AUTO_ONBOARDING_KEY, salaryTotals } from "../_lib/constants";
+import { AUTO_ONBOARDING_KEY, payOf, salaryTotals } from "../_lib/constants";
 import { documentActor } from "../_lib/document-actor";
 import { PASSPORT_PHOTO_CATEGORY, PHOTO_MIME } from "../_lib/documents";
 import {
@@ -46,9 +46,11 @@ import {
   lifecycleEvent,
   parseMoneyLines,
   setOnboardingStep,
+  stipendMirror,
 } from "../_lib/person";
+import { EXITED_STATUS_KEYS, INTERNSHIP_COMPLETED } from "@/lib/staff-status";
 
-const EXITED = ["resigned", "terminated", "inactive"];
+const EXITED = EXITED_STATUS_KEYS;
 const effectiveDate = zs.date("Effective date");
 const note = zs.optText(500);
 const OWN_RECORD = "You can't change your own employment record. Ask another HR administrator.";
@@ -409,16 +411,22 @@ export async function completeExit(input: Record<string, unknown>): Promise<Acti
     if (target._id === user.id) throw new ActionError(OWN_RECORD);
     if (target.exit?.stage === "completed") throw new ActionError("The exit has already been completed.");
     const settings = await getSettings();
-    const option = settings.employmentStatuses.find((s) => s.key === data.status && s.category === "exited");
-    if (!option) throw new ActionError("Choose Resigned or Terminated.", { status: "Invalid" });
+    const chosen = settings.employmentStatuses.find((s) => s.key === data.status && s.category === "exited");
+    if (!chosen) throw new ActionError("Choose Resigned or Terminated.", { status: "Invalid" });
+    // An intern who leaves on or after the end of the internship has completed it rather than resigned.
+    const i = target.internship;
+    const completedInternship =
+      target.personType === "intern" && chosen.key !== "terminated" && Boolean(i && (i.status === "completed" || (i.endDate && data.exitDate >= i.endDate)));
+    const option = completedInternship ? (settings.employmentStatuses.find((s) => s.key === INTERNSHIP_COMPLETED) ?? chosen) : chosen;
     const prevLabel = settings.employmentStatuses.find((s) => s.key === target.status)?.label ?? target.status;
+    const internshipStatus = completedInternship ? ("completed" as const) : ("terminated" as const);
     await db()
       .update(User)
       .set({
         status: option.key,
         accountActive: false,
         exit: { ...target.exit, stage: "completed", lastWorkingDay: data.exitDate, ...(data.clearanceNote ? { clearanceNote: data.clearanceNote } : {}) },
-        ...(target.internship && ["registered", "active", "extended"].includes(target.internship.status) ? { internship: { ...target.internship, status: "terminated" as const } } : {}),
+        ...(i && ["registered", "active", "extended"].includes(i.status) ? { internship: { ...i, status: internshipStatus, ...(completedInternship ? { completedAt: new Date() } : {}) } } : {}),
         history: jsonPush(User.history, lifecycleEvent(user, { type: "exit", date: data.exitDate, summary: `Exit completed — ${option.label}`, from: prevLabel, to: option.label, note: data.clearanceNote })),
       })
       .where(eq(User._id, target._id));
@@ -619,27 +627,36 @@ export async function reviseSalary(input: Record<string, unknown>): Promise<Acti
   return runAction(async () => {
     const user = await actionPermission("staff.confidential");
     if (!can(user, "staff.edit")) throw new ActionError("You need permission to edit staff records to revise salary.");
-    const data = parse(z.object({ userId: zs.id("Person"), basic: zs.num("Basic salary", { min: 0 }), effectiveFrom: zs.date("Effective from"), note }), input);
+    const data = parse(
+      z.object({ userId: zs.id("Person"), kind: z.enum(["salary", "stipend", "unpaid"], { error: "Choose salary, stipend or unpaid" }), basic: zs.optNum({ min: 0, max: 100_000_000 }), effectiveFrom: zs.date("Effective from"), note }),
+      input,
+    );
     const target = await staffTarget(data.userId);
     if (target._id === user.id) throw new ActionError(OWN_RECORD);
-    const allowances = parseMoneyLines(input.allowanceName, input.allowanceAmount, "Allowance");
-    const deductions = parseMoneyLines(input.deductionName, input.deductionAmount, "Deduction");
-    const next = buildSalary({ basic: data.basic, allowances, deductions, effectiveFrom: data.effectiveFrom });
+    const paid = data.kind !== "unpaid";
+    const basic = paid ? (data.basic ?? 0) : 0;
+    if (paid && basic <= 0) throw new ActionError(`Enter the ${data.kind === "stipend" ? "stipend" : "basic salary"} per month, or choose Unpaid.`, { basic: "Enter the amount" });
+    // A stipend is one amount; a salary has its allowances and deductions; unpaid is nothing.
+    const allowances = data.kind === "salary" ? parseMoneyLines(input.allowanceName, input.allowanceAmount, "Allowance") : [];
+    const deductions = paid ? parseMoneyLines(input.deductionName, input.deductionAmount, "Deduction") : [];
+    const next = buildSalary({ kind: data.kind, basic, allowances, deductions, effectiveFrom: data.effectiveFrom });
     const nextTotals = salaryTotals(next);
-    const prevTotals = target.salary ? salaryTotals(target.salary) : null;
+    const prev = payOf(target.salary);
+    const label = data.kind === "stipend" ? "Stipend" : data.kind === "unpaid" ? "Pay" : "Salary";
     await db()
       .update(User)
       .set({
         salary: next,
         salaryHistory: jsonPush(User.salaryHistory, { ...next, _id: newId(), note: data.note, by: user._id, byName: user.name, at: new Date() }),
+        ...(target.internship ? { internship: { ...target.internship, stipend: stipendMirror(next) } } : {}),
         history: jsonPush(
           User.history,
           lifecycleEvent(user, {
-            type: "salary_revision",
+            type: data.kind === "stipend" ? "stipend_revision" : "salary_revision",
             date: data.effectiveFrom,
-            summary: `Salary revised — gross ${inr(nextTotals.gross)} / month`,
-            from: prevTotals ? inr(prevTotals.gross) : undefined,
-            to: inr(nextTotals.gross),
+            summary: paid ? `${label} revised — gross ${inr(nextTotals.gross)} / month` : "Pay set to unpaid",
+            from: prev.kind ? (prev.kind === "unpaid" ? "Unpaid" : inr(prev.monthly)) : undefined,
+            to: paid ? inr(nextTotals.gross) : "Unpaid",
             note: data.note,
             confidential: true,
           }),
@@ -647,55 +664,9 @@ export async function reviseSalary(input: Record<string, unknown>): Promise<Acti
       })
       .where(eq(User._id, target._id));
     // Amounts are intentionally left out of the audit trail (it is readable without staff.confidential).
-    await audit(user, { action: "update", entity: "user", entityId: target._id, ref: target.employeeId, summary: `Revised salary of ${target.name} (effective ${data.effectiveFrom})` });
+    await audit(user, { action: "update", entity: "user", entityId: target._id, ref: target.employeeId, summary: `Revised pay of ${target.name} (effective ${data.effectiveFrom})` });
     return null;
-  }, "Salary revised");
-}
-
-export async function reviseStipend(input: Record<string, unknown>): Promise<ActionResult<null>> {
-  return runAction(async () => {
-    const user = await actionPermission("staff.confidential");
-    if (!can(user, "staff.edit") && !can(user, "interns.manage")) throw new ActionError("You don't have permission to revise stipends.");
-    const data = parse(
-      z.object({
-        userId: zs.id("Person"),
-        eligible: zs.bool(),
-        amount: zs.num("Stipend amount", { min: 0 }),
-        period: z.enum(["monthly", "one_time"]),
-        effectiveFrom: zs.date("Effective from"),
-        note,
-      }),
-      input,
-    );
-    const target = await staffTarget(data.userId);
-    if (target._id === user.id) throw new ActionError(OWN_RECORD);
-    if ((target.personType !== "intern" && target.personType !== "trainee") || !target.internship) throw new ActionError("Only interns and trainees have a stipend.");
-    const amount = Math.round(data.amount * 100) / 100;
-    await db()
-      .update(User)
-      .set({
-        internship: {
-          ...target.internship,
-          stipend: { eligible: data.eligible, amount, period: data.period },
-          stipendHistory: [...(target.internship.stipendHistory ?? []), { _id: newId(), amount, effectiveFrom: data.effectiveFrom, note: data.note, by: user._id, at: new Date() }],
-        },
-        history: jsonPush(
-          User.history,
-          lifecycleEvent(user, {
-            type: "stipend_revision",
-            date: data.effectiveFrom,
-            summary: data.eligible ? `Stipend revised — ${inr(amount)} ${data.period === "monthly" ? "/ month" : "one-time"}` : "Stipend discontinued",
-            from: target.internship.stipend?.eligible ? inr(target.internship.stipend.amount) : undefined,
-            to: data.eligible ? inr(amount) : undefined,
-            note: data.note,
-            confidential: true,
-          }),
-        ),
-      })
-      .where(eq(User._id, target._id));
-    await audit(user, { action: "update", entity: "user", entityId: target._id, ref: target.employeeId, summary: `Revised stipend of ${target.name} (effective ${data.effectiveFrom})` });
-    return null;
-  }, "Stipend revised");
+  }, "Pay revised");
 }
 
 /* ------------------------------------------------------------------ */

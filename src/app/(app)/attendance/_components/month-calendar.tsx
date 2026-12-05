@@ -69,6 +69,10 @@ export function CalendarLegend() {
           {label}
         </span>
       ))}
+      <span className="flex items-center gap-1.5">
+        <span className="size-2.5 rounded-[3px] border-2 border-[#F59E0B] bg-white" />
+        Notice period
+      </span>
     </div>
   );
 }
@@ -120,18 +124,23 @@ export function MonthCalendar({ days, today, codes }: { days: LogDay[]; today: s
         return (
         <div
           key={d.date}
-          title={`${fmtDate(d.date, "EEE d MMM")} · ${dayChipInfo(d.cls.key).label}${d.holidayName ? ` · ${d.holidayName}` : d.leaveLabel ? ` · ${d.leaveLabel}` : ""}${codeTip}`}
+          title={`${fmtDate(d.date, "EEE d MMM")} · ${dayChipInfo(d.cls.key).label}${d.holidayName ? ` · ${d.holidayName}` : d.leaveLabel ? ` · ${d.leaveLabel}` : ""}${codeTip}${d.notice ? " · notice period" : ""}`}
           className={cn(
             "flex min-h-12 flex-col justify-between rounded-[10px] p-1 text-[10px] sm:min-h-[58px] sm:px-2 sm:py-1.5 sm:text-[11px]",
             d.code.marked && view ? markedTone(views) : cellTone(d.cls.key),
             d.date === today && "ring-2 ring-brand-500",
+            // Notice period: amber frame inside the cell, the day's colour stays.
+            d.notice && "outline-2 -outline-offset-2 outline-[#F59E0B]",
           )}
         >
           <span className="flex flex-wrap items-start justify-between gap-0.5">
             <span className="text-xs font-semibold">{Number(d.date.slice(8))}</span>
             {view && <DayCodes day={d.code} codes={codes ?? []} className="h-4 min-w-0 rounded px-1 text-[9px]" />}
           </span>
-          <span className="truncate">{d.code.marked && view ? (view2 ? `${view.code} / ${view2.code}` : view.label) : cellNote(d)}</span>
+          <span className="flex items-center justify-between gap-1">
+            <span className="truncate">{d.code.marked && view ? (view2 ? `${view.code} / ${view2.code}` : view.label) : cellNote(d)}</span>
+            {d.notice && <span className="shrink-0 rounded bg-white/70 px-1 text-[9px] leading-4 font-bold text-warning">NP</span>}
+          </span>
         </div>
         );
       })}

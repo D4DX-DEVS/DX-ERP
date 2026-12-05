@@ -10,6 +10,7 @@ import { audit } from "@/lib/audit";
 import { env } from "@/lib/env";
 import { safeNextPath } from "@/lib/safe-redirect";
 import { eqIgnoreCase } from "@/lib/sql";
+import { EXITED_STATUS_KEYS } from "@/lib/staff-status";
 
 function fail(code: string) {
   const res = NextResponse.redirect(new URL(`/login?error=${code}`, env.appUrl));
@@ -68,7 +69,7 @@ export async function GET(request: Request) {
     await audit({ _id: undefined, name: user.name }, { action: "login_failed", entity: "auth", entityId: user._id, summary: `Google sign-in refused for ${identity.email} (login access disabled)` });
     return fail("access_disabled");
   }
-  if (["resigned", "terminated", "inactive"].includes(user.status)) {
+  if (EXITED_STATUS_KEYS.includes(user.status)) {
     return fail("access_disabled");
   }
   if (user.googleSub && user.googleSub !== identity.sub) {

@@ -11,7 +11,7 @@ export const CARD_W_MM = 55;
 export const MM_PER_PX = CARD_W_MM / CARD_W;
 export const CARD_H_MM = CARD_H * MM_PER_PX;
 
-export const CARD_COLORS = { name: "#2848D0", designation: "#282828", band: "#2648C3", white: "#FFFFFF", qr: "#000000" };
+export const CARD_COLORS = { name: "#2848D0", designation: "#282828", code: "#5A5A5A", band: "#2648C3", white: "#FFFFFF", qr: "#000000" };
 
 /** Front: the photo sits bottom-centred in `photo` (over the big logo mark); the address band is drawn over it. */
 export const FRONT = {
@@ -48,6 +48,8 @@ export function photoTransform(fit?: IdCardPhotoFit | null): string | undefined 
 
 const NAME = { baseline: 340, max: 58, twoLineMax: 48, oneLineMin: 40, width: 590 };
 const DESIGNATION = { baseline: 384, max: 30, width: 590 };
+/** Employee code, between the designation and the logo mark behind the photo. */
+const CODE = { baseline: 424, max: 22, width: 420 };
 const FOOTER = { baseline: 920, size: 12.5, left: 25, right: 626, websiteWidth: 220, globeGap: 19, globeR: 6, globeCy: 916 };
 /** Company email and phone, one line centred under the QR code. */
 const COMPANY = { baseline: 598, max: 28, width: 540 };
@@ -70,6 +72,8 @@ export interface CardText {
 export interface CardFields {
   name: string;
   designation: string;
+  /** Employee code (D4DX-EMP-2025-0001). */
+  code: string;
   email: string;
   phone: string;
   location: string;
@@ -138,6 +142,9 @@ export function layoutCard(f: CardFields, measure: Measure): CardLayout {
   if (designation) {
     front.push(line(designation, CARD_W / 2, DESIGNATION.baseline, fit([designation], false, DESIGNATION.max, DESIGNATION.width), false, "middle", CARD_COLORS.designation));
   }
+
+  const code = f.code.trim().toUpperCase();
+  if (code) front.push(line(code, CARD_W / 2, CODE.baseline, fit([code], true, CODE.max, CODE.width), true, "middle", CARD_COLORS.code));
 
   let globe: CardLayout["globe"] = null;
   let addressRight = FOOTER.right;

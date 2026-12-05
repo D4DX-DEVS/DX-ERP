@@ -15,8 +15,13 @@ import {
   User,
   type Id,
   type IPayslip,
+  type Internship,
+  type PayKind,
   type PayLine,
   type PayrollKind,
+  type PayrollRunKind,
+  type PayslipOverride,
+  type SalaryStructure,
 } from "@/lib/models";
 import { inList, jsonHasField, jsonPath, notInList } from "@/lib/sql";
 import { getSettings } from "@/lib/settings";
@@ -39,6 +44,9 @@ import {
 /** Everything needed to write one Payslip document, as produced by `buildPayslips`. */
 export interface PayslipCalc extends PayResult {
   userId: string;
+  /** Salary or stipend: an "all" run holds both. */
+  kind: PayrollKind;
+  override: PayslipOverride | null;
   snapshot: IPayslip["snapshot"];
   workingDays: number;
   payableDays: number;
@@ -58,6 +66,48 @@ export interface BuildResult {
   workingDays: number;
   calcs: PayslipCalc[];
   skipped: SkippedPerson[];
+  /** People employed in the month whose salary / stipend is not set: no run is created while there are any. */
+  missingPay: SkippedPerson[];
+}
+
+/**
+ * How a person is paid: the pay set on the record (salary / stipend / unpaid), else a stipend or salary recorded before
+ * pay was unified. Null = not set (or set to an amount of zero), so payroll can't pay them yet.
+ */
+export function payKindOf(u: { salary: SalaryStructure | null; internship: Internship | null }): PayKind | null {
+  const s = u.salary;
+  if (s?.kind === "unpaid") return "unpaid";
+  if (s?.kind) return s.basic > 0 ? s.kind : null;
+  if (s && s.basic > 0) return "salary";
+  const st = u.internship?.stipend;
+  return st?.eligible && st.amount > 0 ? "stipend" : null;
+}
+
+/** The stipend a payslip pays: the pay on the record, or a one-time / older stipend kept on the internship. */
+function stipendFor(u: { salary: SalaryStructure | null; internship: Internship | null }): { amount: number; period: "monthly" | "one_time" } | undefined {
+  if (u.salary?.kind === "stipend" && u.salary.basic > 0) return { amount: u.salary.basic + (u.salary.allowances ?? []).reduce((t, l) => t + l.amount, 0), period: "monthly" };
+  const st = u.internship?.stipend;
+  return st?.eligible && st.amount > 0 ? { amount: st.amount, period: st.period } : undefined;
+}
+
+/** People employed at some point of the month (joined by its end, not left before its start). */
+function employedIn(period: string) {
+  const { from, to } = monthRange(period);
+  return and(
+    inList(User.personType, ["employee", "trainee", "intern"]),
+    or(notInList(User.status, EXITED_STATUSES), gte(jsonPath(User.exit, "lastWorkingDay"), from)),
+    or(sql`${User.joiningDate} is null`, lte(User.joiningDate, to)),
+  );
+}
+
+/** Current staff whose salary / stipend is not set yet (for the payroll page's warning, before anyone starts a run). */
+export async function peopleWithoutPay(period: string): Promise<{ userId: string; name: string; employeeId: string }[]> {
+  const rows = await db()
+    .select({ _id: User._id, name: User.name, employeeId: User.employeeId, salary: User.salary, internship: User.internship })
+    .from(User)
+    .where(employedIn(period))
+    .orderBy(asc(User.name));
+  return rows.filter((u) => payKindOf(u) === null).map((u) => ({ userId: u._id, name: u.name, employeeId: u.employeeId }));
 }
 
 const trunc = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
@@ -65,9 +115,17 @@ const trunc = (text: string, max: number) => (text.length > max ? `${text.slice(
 /**
  * Works out the payslips of a run for a period (read-only). `runId` is the run being recalculated, so its own
  * reimbursements and one-time stipends are not treated as "already taken". `manual` carries the manual lines of
- * existing payslips so they survive a recalculation. `only` limits the calculation to some people.
+ * existing payslips so they survive a recalculation, `overrides` the super admin's corrected paid days. `only` limits
+ * the calculation to some people. An "all" run pays everyone: salaries and stipends, each payslip of its own kind.
  */
-export async function buildPayslips(opts: { period: string; kind: PayrollKind; runId?: string; manual?: Map<string, ManualLines>; only?: string[] }): Promise<BuildResult> {
+export async function buildPayslips(opts: {
+  period: string;
+  kind: PayrollRunKind;
+  runId?: string;
+  manual?: Map<string, ManualLines>;
+  overrides?: Map<string, PayslipOverride>;
+  only?: string[];
+}): Promise<BuildResult> {
   const { period, kind } = opts;
   const { from, to } = monthRange(period);
   const today = todayKey();
@@ -101,36 +159,26 @@ export async function buildPayslips(opts: { period: string; kind: PayrollKind; r
       policy: User.policy,
     })
     .from(User)
-    .where(
-      and(
-        inList(User.personType, ["employee", "trainee", "intern"]),
-        or(notInList(User.status, EXITED_STATUSES), gte(jsonPath(User.exit, "lastWorkingDay"), from)),
-        opts.only ? inList(User._id, opts.only) : undefined,
-      ),
-    )
+    .where(and(employedIn(period), opts.only ? inList(User._id, opts.only) : undefined))
     .orderBy(asc(User.name));
 
   const skipped: SkippedPerson[] = [];
-  const stipendOf = (u: (typeof users)[number]) => (u.internship?.stipend?.eligible && u.internship.stipend.amount > 0 ? u.internship.stipend : undefined);
+  const missingPay: SkippedPerson[] = [];
 
-  // Decide who belongs to this kind of run.
+  // Decide who belongs to this kind of run, and what each person's payslip pays.
+  const kindOf = new Map<string, PayrollKind>();
   const included = users.filter((u) => {
-    const isIntern = u.personType !== "employee";
-    const stipend = stipendOf(u);
-    if (kind === "stipend") {
-      if (!isIntern || !stipend) return false;
-      if (u.internship?.status === "registered") {
-        skipped.push({ userId: u._id, name: u.name, reason: "Internship has not started" });
-        return false;
-      }
-      return true;
-    }
-    // Salary run: employees, plus trainees / interns on a salary structure instead of a stipend.
-    if (isIntern && (stipend || !(u.salary && u.salary.basic > 0))) return false;
-    if (!(u.salary && u.salary.basic > 0)) {
-      skipped.push({ userId: u._id, name: u.name, reason: "No salary structure" });
+    const pay = payKindOf(u);
+    if (pay === null) {
+      missingPay.push({ userId: u._id, name: u.name, reason: "Salary / stipend not set" });
       return false;
     }
+    if (pay === "unpaid" || (kind !== "all" && pay !== kind)) return false;
+    if (pay === "stipend" && u.internship?.status === "registered") {
+      skipped.push({ userId: u._id, name: u.name, reason: "Internship has not started" });
+      return false;
+    }
+    kindOf.set(u._id, pay);
     return true;
   });
   const ids = included.map((u) => u._id);
@@ -165,11 +213,11 @@ export async function buildPayslips(opts: { period: string; kind: PayrollKind; r
       .select({ _id: PayrollRun._id })
       .from(PayrollRun)
       .where(and(inList(PayrollRun.status, ["draft", "verified", "approved"]), opts.runId ? ne(PayrollRun._id, opts.runId) : undefined)),
-    kind === "stipend"
+    kind !== "salary"
       ? db()
           .select({ _id: PayrollRun._id })
           .from(PayrollRun)
-          .where(and(eq(PayrollRun.kind, "stipend"), ne(PayrollRun.status, "cancelled"), opts.runId ? ne(PayrollRun._id, opts.runId) : undefined))
+          .where(and(inList(PayrollRun.kind, ["stipend", "all"]), ne(PayrollRun.status, "cancelled"), opts.runId ? ne(PayrollRun._id, opts.runId) : undefined))
       : Promise.resolve([]),
   ]);
 
@@ -213,11 +261,12 @@ export async function buildPayslips(opts: { period: string; kind: PayrollKind; r
   const calcs: PayslipCalc[] = [];
   for (const u of included) {
     const id = u._id;
-    const stipend = stipendOf(u);
-    if (kind === "stipend" && stipend?.period === "one_time" && paidOneTime.has(id)) continue;
+    const slipKind = kindOf.get(id) ?? "salary";
+    const stipend = slipKind === "stipend" ? stipendFor(u) : undefined;
+    if (stipend?.period === "one_time" && paidOneTime.has(id)) continue;
 
     const window =
-      kind === "stipend"
+      slipKind === "stipend"
         ? employmentWindow(period, { joined: u.joiningDate, startDate: u.internship?.startDate, left: u.exit?.lastWorkingDay, endDate: u.internship?.endDate })
         : employmentWindow(period, { joined: u.joiningDate, left: u.exit?.lastWorkingDay });
     if (!window) continue;
@@ -250,7 +299,12 @@ export async function buildPayslips(opts: { period: string; kind: PayrollKind; r
       const value = dayValue(codes, r);
       if (value) days.set(day, { value, marked: r.marked });
     }
-    const counts = countDays({ ...emptyDays, isWorkingDay: ucal.isWorkingDay, window, days });
+    const counted = countDays({ ...emptyDays, isWorkingDay: ucal.isWorkingDay, window, days });
+    // The super admin's corrected paid days replace the attendance figure until the payslip is re-synced.
+    const override = opts.overrides?.get(id) ?? null;
+    const counts = override
+      ? { ...counted, payableDays: Math.min(override.payableDays, counted.totalDays), lopDays: round2(Math.max(0, counted.windowDays - override.payableDays)) }
+      : counted;
 
     const advanceInputs: AdvanceInput[] = (advancesBy.get(id) ?? [])
       .map((a) => ({ a, remaining: round2(a.amount - a.recovered - (reservedAdvance.get(a._id) ?? 0)) }))
@@ -261,11 +315,15 @@ export async function buildPayslips(opts: { period: string; kind: PayrollKind; r
       .map((e) => ({ id: e._id, label: `Reimbursement · ${trunc(e.description, 48)}`, amount: e.amount }));
 
     const pay = computePay({
-      kind,
+      kind: slipKind,
       personType: u.personType,
       counts,
-      salary: kind === "salary" && u.salary ? { basic: u.salary.basic, allowances: u.salary.allowances ?? [], deductions: u.salary.deductions ?? [] } : undefined,
-      stipend: kind === "stipend" && stipend ? { amount: stipend.amount, period: stipend.period } : undefined,
+      salary:
+        slipKind === "salary" && u.salary
+          ? { basic: u.salary.basic, allowances: u.salary.allowances ?? [], deductions: u.salary.deductions ?? [] }
+          : // A stipend has no allowances, but keeps any fixed deductions set with it.
+            { basic: 0, allowances: [], deductions: u.salary?.kind === "stipend" ? (u.salary.deductions ?? []) : [] },
+      stipend,
       components: settings.payroll.components,
       advances: advanceInputs,
       reimbursements,
@@ -275,6 +333,8 @@ export async function buildPayslips(opts: { period: string; kind: PayrollKind; r
     calcs.push({
       ...pay,
       userId: id,
+      kind: slipKind,
+      override,
       snapshot: {
         name: u.name,
         employeeId: u.employeeId,
@@ -293,7 +353,7 @@ export async function buildPayslips(opts: { period: string; kind: PayrollKind; r
       leaveDays: counts.leaveDays,
     });
   }
-  return { workingDays, calcs, skipped };
+  return { workingDays, calcs, skipped, missingPay };
 }
 
 /** Calculated fields of a payslip (everything that changes when it is recalculated). */
@@ -313,16 +373,17 @@ export function payslipFields(calc: PayslipCalc) {
     net: calc.net,
     advanceRecoveries: calc.advanceRecoveries.map((a) => ({ advance: a.advance, amount: a.amount })),
     reimbursedExpenses: [...calc.reimbursedExpenses],
+    override: calc.override,
   };
 }
 
 /** Full Payslip row (without status) for a calculation. */
-export function payslipDoc(calc: PayslipCalc, run: { id: string; period: string; kind: PayrollKind }) {
+export function payslipDoc(calc: PayslipCalc, run: { id: string; period: string }) {
   return {
     run: run.id,
     user: calc.userId,
     period: run.period,
-    kind: run.kind,
+    kind: calc.kind,
     ...payslipFields(calc),
   };
 }

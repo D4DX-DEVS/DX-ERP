@@ -36,7 +36,7 @@ export async function musterRows(rows: SummaryRow[], settings: AppSettings, toda
           return b ? [[column.key, b.available]] : [];
         }),
       ),
-      days: r.days.map((d) => (d.employed ? { code: d.code, code2: d.code2, marked: d.marked, note: d.note, byName: d.byName } : null)),
+      days: r.days.map((d) => (d.employed ? { code: d.code, code2: d.code2, marked: d.marked, note: d.note, byName: d.byName, ...(d.notice && { notice: true }) } : null)),
       totals: { present: r.codes.present, leave: r.codes.leave, lop: r.codes.lop },
     })),
   };

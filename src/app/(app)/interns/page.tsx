@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { forbidden } from "next/navigation";
+import { forbidden, redirect } from "next/navigation";
 import { GraduationCap, Plus } from "lucide-react";
 import { and, asc, count, desc, eq, gte, isNotNull, lte, sql, type SQL } from "drizzle-orm";
 import { can, canAny, requireUser } from "@/lib/auth/session";
@@ -50,6 +50,11 @@ const SORTS = {
 export default async function InternsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const user = await requireUser();
   const sp = await searchParams;
+  // Staff viewers use the Staff page, which lists interns and trainees too.
+  if (can(user, "staff.view")) {
+    const type = param(sp, "type");
+    redirect(`/staff?type=${type === "trainee" ? "trainee" : "intern"}`);
+  }
 
   // Mentors see only their own mentees; reviewers, managers and staff viewers see everyone.
   const seeAll = canAny(user, ["staff.view", "interns.manage", "interns.review"]);

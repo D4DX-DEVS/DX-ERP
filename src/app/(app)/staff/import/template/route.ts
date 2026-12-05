@@ -9,7 +9,7 @@ export async function GET() {
 
   const lines = [
     IMPORT_COLUMNS.join(","),
-    "Jane Example,jane.example@example.com,employee,employee,Engineering,Software Engineer,full_time,2026-11-02,+91 90000 00000,manager@your-company.com",
+    "Jane Example,jane.example@example.com,permanent,employee,Engineering,Software Engineer,full_time,2026-11-02,+91 90000 00000,manager@your-company.com",
   ];
   return new Response("﻿" + lines.join("\r\n") + "\r\n", {
     headers: {

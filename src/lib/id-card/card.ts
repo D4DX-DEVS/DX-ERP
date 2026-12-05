@@ -42,6 +42,8 @@ export function cardQrUrl(settings: AppSettings): string {
 export interface CardSource {
   name: string;
   designation?: string | null;
+  /** The person's current employee code (from the user record, so a new code shows without reissuing the card). */
+  employeeId?: string | null;
   email?: string | null;
   phone?: string | null;
   location?: string | null;
@@ -74,6 +76,7 @@ export function cardView(source: CardSource, settings: AppSettings): CardView {
     {
       name: clean(source.name),
       designation: clean(source.designation),
+      code: clean(source.employeeId),
       email: clean(source.email),
       phone: clean(source.phone),
       location: clean(source.location),

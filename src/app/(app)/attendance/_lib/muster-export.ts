@@ -26,6 +26,9 @@ export interface MusterSheet {
 type Rgb = [number, number, number];
 const OFF: Rgb = [220, 38, 38];
 const NOT_JOINED: Rgb = [236, 239, 245];
+/** Notice period: an amber line along the top (first half) and bottom (second half) of the day's cells; codes keep their colours. */
+const NOTICE: Rgb = [245, 158, 11];
+const NOTICE_BORDER: Partial<ExcelJS.Border> = { style: "medium", color: { argb: "FFF59E0B" } };
 
 const num = (n: number) => (Number.isInteger(n) ? n : Math.round(n * 10) / 10);
 
@@ -149,9 +152,9 @@ export async function musterXlsx(m: MusterSheet): Promise<ArrayBuffer> {
     for (const half of [0, 1] as const) {
       m.days.forEach((_, i) => {
         const c = ws.getCell(r + half, firstDay + i);
-        c.border = border;
-        c.alignment = center;
         const h = halfOf(row, i, half, byKey);
+        c.border = h?.cell.notice ? (half === 0 ? { ...border, top: NOTICE_BORDER } : { ...border, bottom: NOTICE_BORDER }) : border;
+        c.alignment = center;
         if (!h) {
           c.fill = { type: "pattern", pattern: "lightUp", fgColor: { argb: "FFD5DAE6" }, bgColor: { argb: "FFFFFFFF" } };
           return;
@@ -175,21 +178,29 @@ export async function musterXlsx(m: MusterSheet): Promise<ArrayBuffer> {
   ws.getCell(r, nameCol).value = "CODES";
   ws.getCell(r, nameCol).font = { bold: true, size: 9, color: { argb: "FF3D4566" } };
   const perRow = Math.max(1, Math.floor(m.days.length / 5));
-  legend.forEach((code, i) => {
+  const entries = [...legend, null];
+  entries.forEach((code, i) => {
     const lr = r + Math.floor(i / perRow);
     const col = firstDay + (i % perRow) * 5;
     const c = ws.getCell(lr, col);
-    c.value = code.code;
-    c.fill = fill(code.color);
-    c.font = { bold: true, size: 8, color: { argb: argb(textOn(code.color)) } };
     c.alignment = center;
+    if (code) {
+      c.value = code.code;
+      c.fill = fill(code.color);
+      c.font = { bold: true, size: 8, color: { argb: argb(textOn(code.color)) } };
+    } else {
+      // Notice period: white cell between amber lines, like the band on the grid.
+      c.value = "NP";
+      c.border = { top: NOTICE_BORDER, bottom: NOTICE_BORDER };
+      c.font = { bold: true, size: 8, color: { argb: "FF9A5800" } };
+    }
     ws.mergeCells(lr, col + 1, lr, col + 4);
-    ws.getCell(lr, col + 1).value = code.label;
+    ws.getCell(lr, col + 1).value = code ? code.label : "Notice period";
     ws.getCell(lr, col + 1).font = { size: 8, color: { argb: "FF10183A" } };
   });
-  const noteRow = r + Math.ceil(legend.length / perRow) + 1;
+  const noteRow = r + Math.ceil(entries.length / perRow) + 1;
   ws.getCell(noteRow, nameCol).value =
-    "Two rows per person: first half and second half of the day. Red columns are weekly offs and holidays; hatched cells are before joining or after the last working day (LWD). Cells with a comment were marked by an admin; others are automatic.";
+    "Two rows per person: first half and second half of the day. Red columns are weekly offs and holidays; hatched cells are before joining or after the last working day (LWD). Cells with a comment were marked by an admin; others are automatic. Amber lines mark the notice period (NP): from the resignation date up to the day before the last working day; the codes are unchanged.";
   ws.getCell(noteRow, nameCol).font = { italic: true, size: 8, color: { argb: "FF5E6583" } };
 
   ws.getColumn(1).width = 5;
@@ -302,8 +313,16 @@ export function musterPdf(m: MusterSheet, company: AppSettings["company"]): jsPD
     didDrawCell: (data: CellHookData) => {
       if (data.section !== "body") return;
       const dayIndex = data.column.index - firstDay;
-      if (dayIndex < 0 || dayIndex >= m.days.length || !marked.has(`${data.row.index}:${dayIndex}`)) return;
-      const { x, y: top, width } = data.cell;
+      if (dayIndex < 0 || dayIndex >= m.days.length) return;
+      const { x, y: top, width, height } = data.cell;
+      // Notice-period days get an amber line along the top (first half) or bottom (second half) of the cell.
+      if (m.rows[Math.floor(data.row.index / 2)]?.days[dayIndex]?.notice) {
+        const edge = data.row.index % 2 === 0 ? top + 0.25 : top + height - 0.25;
+        doc.setDrawColor(...NOTICE);
+        doc.setLineWidth(0.5);
+        doc.line(x, edge, x + width, edge);
+      }
+      if (!marked.has(`${data.row.index}:${dayIndex}`)) return;
       doc.setFillColor(255, 255, 255);
       doc.triangle(x + width - 1.4, top, x + width, top, x + width, top + 1.4, "F");
     },
@@ -312,35 +331,48 @@ export function musterPdf(m: MusterSheet, company: AppSettings["company"]): jsPD
   // Legend: code chips with their labels, wrapped across the page width.
   const legend = legendCodes(m);
   const pageH = doc.internal.pageSize.getHeight();
-  if (y + 18 > pageH - 16) {
+  if (y + 22 > pageH - 16) {
     doc.addPage();
     y = 16;
   }
   y += 5;
   let x = b.margin;
   doc.setFontSize(6.5);
-  for (const c of legend) {
-    const codeW = Math.max(7, doc.getTextWidth(pdfText(c.code)) + 2.5);
-    const labelW = doc.getTextWidth(pdfText(c.label));
+  for (const c of [...legend, null]) {
+    const code = c ? c.code : "NP";
+    const label = c ? c.label : "Notice period";
+    const codeW = Math.max(7, doc.getTextWidth(pdfText(code)) + 2.5);
+    const labelW = doc.getTextWidth(pdfText(label));
     if (x + codeW + labelW + 6 > b.width - b.margin) {
       x = b.margin;
       y += 5.5;
     }
-    doc.setFillColor(...rgb(c.color));
-    doc.roundedRect(x, y - 3, codeW, 4, 0.6, 0.6, "F");
+    if (c) {
+      doc.setFillColor(...rgb(c.color));
+      doc.roundedRect(x, y - 3, codeW, 4, 0.6, 0.6, "F");
+    } else {
+      // Notice period: white chip between amber lines, like the band on the grid.
+      doc.setDrawColor(...NOTICE);
+      doc.setLineWidth(0.5);
+      doc.line(x, y - 2.75, x + codeW, y - 2.75);
+      doc.line(x, y + 0.75, x + codeW, y + 0.75);
+    }
     doc.setFont("helvetica", "bold");
-    doc.setTextColor(...rgb(textOn(c.color)));
-    doc.text(pdfText(c.code), x + codeW / 2, y - 0.1, { align: "center" });
+    doc.setTextColor(...(c ? rgb(textOn(c.color)) : ([154, 88, 0] as Rgb)));
+    doc.text(pdfText(code), x + codeW / 2, y - 0.1, { align: "center" });
     doc.setFont("helvetica", "normal");
     doc.setTextColor(...PDF_COLORS.ink);
-    doc.text(pdfText(c.label), x + codeW + 1.5, y - 0.1);
+    doc.text(pdfText(label), x + codeW + 1.5, y - 0.1);
     x += codeW + labelW + 6;
   }
   y += 6;
   doc.setFontSize(6.5);
   doc.setTextColor(...PDF_COLORS.muted);
   doc.text(
-    "Two rows per person: first half and second half of the day. Red columns are weekly offs and holidays; grey cells are before joining or after the last working day (LWD). A notch in the corner means an admin marked the day; others are automatic.",
+    doc.splitTextToSize(
+      "Two rows per person: first half and second half of the day. Red columns are weekly offs and holidays; grey cells are before joining or after the last working day (LWD). A notch in the corner means an admin marked the day; others are automatic. Amber lines mark the notice period (NP): from the resignation date up to the day before the last working day; the codes are unchanged.",
+      b.width - b.margin * 2,
+    ) as string[],
     b.margin,
     y,
   );

@@ -36,7 +36,7 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
   const payslips = await db().select().from(Payslip).where(eq(Payslip.run, run._id)).orderBy(asc(jsonPath(Payslip.snapshot, "name")));
   const label = `${KIND_LABEL[run.kind]} ${periodLabel(run.period)}`;
   const subtitle = `${label} · ${run.runNo} · ${statusLabel("payrollRun", run.status)}`;
-  const filename = `${run.kind === "salary" ? "payroll" : "stipends"}-${run.period}`;
+  const filename = `${run.kind === "salary" ? "payroll" : run.kind === "stipend" ? "stipends" : "payroll-stipends"}-${run.period}`;
 
   if (type === "bank") {
     // Full account numbers: payment or confidential-record access is required, not just payroll.view.
@@ -111,10 +111,12 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
     filename: `register-${filename}`,
     format,
     subtitle,
-    rows: payslips,
+    // Salaries first, then stipends (a "salary & stipend" run holds both).
+    rows: [...payslips].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "salary" ? -1 : 1)),
     columns: [
       { header: "Employee ID", value: (p) => p.snapshot.employeeId },
       { header: "Name", value: (p) => p.snapshot.name, width: 26 },
+      ...(run.kind === "all" ? [{ header: "Kind", value: (p: (typeof payslips)[number]) => (p.kind === "salary" ? "Salary" : "Stipend") }] : []),
       { header: "Department", value: (p) => p.snapshot.department ?? "", width: 18 },
       { header: "Pay days", value: (p) => p.workingDays, type: "number" },
       { header: "Payable days", value: (p) => p.payableDays, type: "number" },

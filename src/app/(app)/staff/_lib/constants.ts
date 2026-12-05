@@ -13,27 +13,65 @@ export const NEW_PERSON_TYPES: { value: NewPersonType; label: string; hint: stri
   { value: "intern", label: "Intern", hint: "Objectives, certificate" },
 ];
 
-/** Same keys as EMPLOYMENT_TYPES in the User model (kept here so client code never imports Mongoose). */
-export const EMPLOYMENT_TYPE_OPTIONS: { value: string; label: string }[] = [
+export type WorkTypeKey = "permanent" | "contract" | "consultant" | "trainee" | "intern";
+export type PayKindKey = "salary" | "stipend" | "unpaid";
+
+/** Same keys as WORK_TYPES in the User model (kept here so client code never imports the models). */
+export const WORK_TYPE_OPTIONS: { value: WorkTypeKey; label: string; personType: NewPersonType; hint: string }[] = [
+  { value: "permanent", label: "Permanent", personType: "employee", hint: "Regular employee" },
+  { value: "contract", label: "Contract", personType: "employee", hint: "Fixed-term employee" },
+  { value: "consultant", label: "Consultant", personType: "employee", hint: "External consultant" },
+  { value: "trainee", label: "Trainee", personType: "trainee", hint: "Mentor, end date" },
+  { value: "intern", label: "Intern", personType: "intern", hint: "Objectives, certificate" },
+];
+export const WORK_TYPE_KEYS: string[] = WORK_TYPE_OPTIONS.map((o) => o.value);
+
+/** Same keys as EMPLOYMENT_TYPES (the time type) in the User model. */
+export const TIME_TYPE_OPTIONS: { value: "full_time" | "part_time"; label: string }[] = [
   { value: "full_time", label: "Full-time" },
   { value: "part_time", label: "Part-time" },
-  { value: "contract", label: "Contract" },
-  { value: "consultant", label: "Consultant" },
-  { value: "trainee", label: "Trainee" },
-  { value: "internship", label: "Internship" },
+];
+export const TIME_TYPE_KEYS: string[] = TIME_TYPE_OPTIONS.map((o) => o.value);
+
+export const PAY_KIND_OPTIONS: { value: PayKindKey; label: string; hint: string }[] = [
+  { value: "salary", label: "Salary", hint: "Paid in salary runs" },
+  { value: "stipend", label: "Stipend", hint: "Paid in stipend runs" },
+  { value: "unpaid", label: "Unpaid", hint: "Not included in payroll" },
 ];
 
-export const EMPLOYMENT_TYPE_KEYS = EMPLOYMENT_TYPE_OPTIONS.map((o) => o.value);
-
-export function employmentTypeLabel(value: string | null | undefined): string {
-  return EMPLOYMENT_TYPE_OPTIONS.find((o) => o.value === value)?.label ?? (value ? value.replace(/_/g, " ") : "—");
+/** The person type (and employee-code series) a work type belongs to. */
+export function personTypeFor(workType: string): NewPersonType {
+  return WORK_TYPE_OPTIONS.find((o) => o.value === workType)?.personType ?? "employee";
 }
 
-export const DEFAULT_EMPLOYMENT_TYPE: Record<NewPersonType, string> = {
-  employee: "full_time",
+export function workTypeLabel(value: string | null | undefined): string {
+  return WORK_TYPE_OPTIONS.find((o) => o.value === value)?.label ?? (value ? value.replace(/_/g, " ") : "—");
+}
+
+export function timeTypeLabel(value: string | null | undefined): string {
+  return TIME_TYPE_OPTIONS.find((o) => o.value === value)?.label ?? "Full-time";
+}
+
+/** "Permanent · Full-time" — the work type and time type together. */
+export function employmentLabel(workType: string | null | undefined, timeType: string | null | undefined): string {
+  return `${workTypeLabel(workType)} · ${timeTypeLabel(timeType)}`;
+}
+
+export function payKindLabel(value: string | null | undefined): string {
+  return PAY_KIND_OPTIONS.find((o) => o.value === value)?.label ?? "Not set";
+}
+
+/** Work type preselected for each person type. */
+export const DEFAULT_WORK_TYPE: Record<NewPersonType, WorkTypeKey> = {
+  employee: "permanent",
   trainee: "trainee",
-  intern: "internship",
+  intern: "intern",
 };
+
+/** Pay kind preselected for a work type (interns and trainees are usually on a stipend). */
+export function defaultPayKind(workType: string): PayKindKey {
+  return personTypeFor(workType) === "employee" ? "salary" : "stipend";
+}
 
 /** Role key preselected for each person type. */
 export const DEFAULT_ROLE_FOR: Record<NewPersonType, string> = {
@@ -102,6 +140,7 @@ export function firstName(name: string): string {
 }
 
 export interface SalaryLike {
+  kind?: string;
   basic: number;
   allowances: { name: string; amount: number }[];
   deductions: { name: string; amount: number }[];
@@ -112,6 +151,23 @@ export function salaryTotals(s: SalaryLike): { gross: number; deductions: number
   const gross = s.basic + s.allowances.reduce((sum, l) => sum + l.amount, 0);
   const deductions = s.deductions.reduce((sum, l) => sum + l.amount, 0);
   return { gross, deductions, net: gross - deductions };
+}
+
+/**
+ * How a person is paid, from their salary record: the kind (null = not set yet) and the monthly amount (gross).
+ * Records saved before pay kinds existed are salaries when they have a basic.
+ */
+export function payOf(salary: SalaryLike | null | undefined): { kind: PayKindKey | null; monthly: number } {
+  if (!salary) return { kind: null, monthly: 0 };
+  const kind = (salary.kind as PayKindKey | undefined) ?? (salary.basic > 0 ? "salary" : null);
+  if (!kind) return { kind: null, monthly: 0 };
+  return { kind, monthly: kind === "unpaid" ? 0 : salaryTotals(salary).gross };
+}
+
+/** True once HR has set the pay: unpaid, or a salary / stipend above zero. */
+export function payIsSet(salary: SalaryLike | null | undefined): boolean {
+  const pay = payOf(salary);
+  return pay.kind === "unpaid" || (pay.kind !== null && pay.monthly > 0);
 }
 
 /* ------------------------------------------------------------------ */

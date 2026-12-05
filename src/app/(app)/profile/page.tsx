@@ -18,7 +18,7 @@ import { PageBody, PageHeader } from "@/components/ui/page";
 import { DocumentsPanel } from "../staff/_components/documents-panel";
 import { PhotoUpload } from "../staff/_components/photo-upload";
 import { SessionList } from "../staff/_components/session-list";
-import { contractLengthLabel, employmentTypeLabel, tenureLabel } from "../staff/_lib/constants";
+import { contractLengthLabel, employmentLabel, tenureLabel } from "../staff/_lib/constants";
 import { categoriesFor } from "../staff/_lib/documents";
 import { loadDocuments } from "../staff/_lib/documents-data";
 import { loadEducation } from "../staff/_lib/education-data";
@@ -53,6 +53,7 @@ export default async function ProfilePage() {
       department: User.department,
       designation: User.designation,
       employmentType: User.employmentType,
+      workType: User.workType,
       joiningDate: User.joiningDate,
       status: User.status,
       accountActive: User.accountActive,
@@ -174,7 +175,7 @@ export default async function ProfilePage() {
         {idCard && (
           <div id="id-card" className="mt-3 flex scroll-mt-20 flex-wrap items-center gap-3 rounded-xl border border-brand-100 bg-brand-50/60 p-3">
             <Link href="/id-card" className="w-10 shrink-0" aria-hidden tabIndex={-1}>
-              <IdCardFace view={cardView({ ...idCard, photo: idCard.photo ?? publicPhoto(me.photo) }, settings)} side="front" className="shadow-none" />
+              <IdCardFace view={cardView({ ...idCard, employeeId: me.employeeId, photo: idCard.photo ?? publicPhoto(me.photo) }, settings)} side="front" className="shadow-none" />
             </Link>
             <div className="min-w-0 flex-1 basis-40">
               <div className="text-sm font-semibold text-ink">My ID card</div>
@@ -245,7 +246,7 @@ export default async function ProfilePage() {
                   { label: "Role", value: user.roleName },
                   { label: "Department", value: department?.name ?? "—" },
                   { label: "Designation", value: designation?.name ?? "—" },
-                  { label: "Employment type", value: employmentTypeLabel(me.employmentType) },
+                  { label: "Employment type", value: employmentLabel(me.workType, me.employmentType) },
                   { label: "Joining date", value: me.joiningDate ? `${fmtDate(me.joiningDate)}${tenure ? ` · ${tenure}` : ""}` : "—" },
                   ...(me.contractStart || me.contractEnd
                     ? [

@@ -164,9 +164,9 @@ export function FormGrid({ cols = 2, className, children }: { cols?: 1 | 2 | 3 |
   );
 }
 
-export function FormSection({ title, description, children, className }: { title: ReactNode; description?: ReactNode; children: ReactNode; className?: string }) {
+export function FormSection({ id, title, description, children, className }: { id?: string; title: ReactNode; description?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <fieldset className={cn("flex flex-col gap-3 border-t border-line-soft pt-4 first:border-t-0 first:pt-0 sm:gap-4 sm:pt-5", className)}>
+    <fieldset id={id} className={cn("flex scroll-mt-24 flex-col gap-3 border-t border-line-soft pt-4 first:border-t-0 first:pt-0 sm:gap-4 sm:pt-5", className)}>
       <div>
         <legend className="font-display text-sm font-semibold text-ink sm:text-[15px]">{title}</legend>
         {description && <p className="mt-0.5 text-xs text-muted sm:text-[13px]">{description}</p>}

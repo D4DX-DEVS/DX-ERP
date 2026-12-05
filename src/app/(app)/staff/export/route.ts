@@ -8,7 +8,7 @@ import { getSettings } from "@/lib/settings";
 import { optionLabel, statusLabel } from "@/lib/status";
 import { namesFor } from "@/lib/people";
 import { fmtDate } from "@/lib/time";
-import { employmentTypeLabel } from "../_lib/constants";
+import { timeTypeLabel, workTypeLabel } from "../_lib/constants";
 import { staffFilter } from "../_lib/directory";
 
 /** Staff directory export. Never includes salary, bank or other confidential fields. */
@@ -37,6 +37,7 @@ export async function GET(request: Request) {
       department: User.department,
       designation: User.designation,
       employmentType: User.employmentType,
+      workType: User.workType,
       joiningDate: User.joiningDate,
       contractStart: User.contractStart,
       contractEnd: User.contractEnd,
@@ -77,7 +78,8 @@ export async function GET(request: Request) {
       { header: "Role", value: (u) => role.get(u.role) ?? u.role, width: 18 },
       { header: "Department", value: (u) => (u.department ? dept.get(u.department) : "") ?? "", width: 20 },
       { header: "Designation", value: (u) => (u.designation ? desig.get(u.designation) : "") ?? "", width: 22 },
-      { header: "Employment", value: (u) => employmentTypeLabel(u.employmentType), width: 13 },
+      { header: "Work type", value: (u) => workTypeLabel(u.workType), width: 13 },
+      { header: "Full / part-time", value: (u) => timeTypeLabel(u.employmentType), width: 13 },
       { header: "Joined", value: (u) => fmtDate(u.joiningDate), width: 13 },
       { header: "Contract start", value: (u) => fmtDate(u.contractStart), width: 13 },
       { header: "Contract end", value: (u) => (u.contractStart && !u.contractEnd ? "Open-ended" : fmtDate(u.contractEnd)), width: 13 },

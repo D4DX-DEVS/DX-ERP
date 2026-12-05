@@ -9,7 +9,8 @@ import { ActionForm, Field, FormActions, FormGrid, SubmitButton } from "@/compon
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { inr } from "@/lib/format";
 import { PAYROLL_PAYMENT_METHODS } from "@/lib/payroll/constants";
-import { approveRun, cancelRun, payPayslip, payRun, recalculateRun, returnRunToDraft, savePayslipLines, verifyRun } from "../actions";
+import { useRouter } from "next/navigation";
+import { approveRun, cancelRun, deleteRun, payPayslip, payRun, recalculateRun, resyncPayslip, returnRunToDraft, savePayslipLines, verifyRun } from "../actions";
 
 export function RunWorkflowButtons({
   id,
@@ -20,6 +21,8 @@ export function RunWorkflowButtons({
   awaitingPayment,
   netToPay,
   today,
+  superAdmin,
+  paidCount,
 }: {
   id: string;
   status: string;
@@ -29,9 +32,43 @@ export function RunWorkflowButtons({
   awaitingPayment: number;
   netToPay: number;
   today: string;
+  superAdmin: boolean;
+  /** Payslips already paid (deleting the run undoes them). */
+  paidCount: number;
 }) {
+  const router = useRouter();
   return (
     <>
+      {superAdmin && (
+        <ReasonAction
+          title="Delete payroll run"
+          description={
+            paidCount > 0
+              ? `The run and all its payslips are deleted for good. ${paidCount} ${paidCount === 1 ? "payslip was" : "payslips were"} already paid: their advance recoveries are given back and reimbursements paid through them become due again. Staff no longer see these payslips.`
+              : "The run and all its payslips are deleted for good. You can create a new run for the same month afterwards."
+          }
+          label="Reason for deleting"
+          confirmLabel="Delete run"
+          confirmVariant="danger"
+          action={async (reason) => {
+            const result = await deleteRun(id, reason);
+            if (result.ok) router.push("/payroll");
+            return result;
+          }}
+          successMessage="Run deleted"
+          trigger={<Button variant="danger-outline">Delete</Button>}
+        />
+      )}
+      {superAdmin && (status === "verified" || status === "approved") && (
+        <ActionButton
+          variant="secondary"
+          action={() => recalculateRun(id)}
+          confirm="Re-sync every unpaid payslip with the attendance sheet? Corrected paid days and manual lines are kept; the run keeps its status."
+          successMessage="Run recalculated"
+        >
+          Recalculate
+        </ActionButton>
+      )}
       {status === "draft" && canPrepare && (
         <>
           <ReasonAction
@@ -204,8 +241,44 @@ function LineList({ title, hint, lines, onChange, addLabel, idPrefix }: { title:
   );
 }
 
-/** Edit the manual earning / deduction lines and remarks of a draft payslip. */
-export function PayslipEditDialog({ id, name, earnings, deductions, remarks }: { id: string; name: string; earnings: ManualLine[]; deductions: ManualLine[]; remarks: string }) {
+/** Re-syncs one payslip with the attendance sheet (drops corrected paid days). */
+export function PayslipResyncButton({ id }: { id: string }) {
+  return (
+    <ActionButton size="sm" variant="ghost" action={() => resyncPayslip(id)} confirm="Recalculate this payslip from the attendance sheet? Corrected paid days are dropped; manual lines are kept." successMessage="Payslip re-synced">
+      Re-sync
+    </ActionButton>
+  );
+}
+
+/**
+ * Edit the manual earning / deduction lines and remarks of a payslip. The super admin can also correct the paid days
+ * (overriding the attendance sheet) and must say why outside a draft run.
+ */
+export function PayslipEditDialog({
+  id,
+  name,
+  earnings,
+  deductions,
+  remarks,
+  superAdmin = false,
+  draft = true,
+  workingDays,
+  payableDays,
+  override,
+}: {
+  id: string;
+  name: string;
+  earnings: ManualLine[];
+  deductions: ManualLine[];
+  remarks: string;
+  superAdmin?: boolean;
+  /** The run is a draft (outside one, the super admin must give a reason). */
+  draft?: boolean;
+  workingDays: number;
+  payableDays: number;
+  /** Corrected paid days in force, if any. */
+  override: { payableDays: number; byName: string; reason: string } | null;
+}) {
   const [open, setOpen] = useState(false);
   const [earn, setEarn] = useState<ManualLine[]>(earnings);
   const [ded, setDed] = useState<ManualLine[]>(deductions);
@@ -221,7 +294,11 @@ export function PayslipEditDialog({ id, name, earnings, deductions, remarks }: {
       }}
       size="md"
       title={`Adjust payslip · ${name}`}
-      description="Bonus, incentive, overtime, TDS and other one-off lines. They are kept when the run is recalculated. Saving also refreshes this person's attendance-based figures."
+      description={
+        superAdmin
+          ? "Correct the paid days when the attendance sheet changed, and add one-off lines (bonus, incentive, overtime, TDS). Edits are kept when the run is recalculated."
+          : "Bonus, incentive, overtime, TDS and other one-off lines. They are kept when the run is recalculated. Saving also refreshes this person's attendance-based figures."
+      }
       trigger={
         <Button size="sm" variant="ghost">
           Adjust
@@ -237,6 +314,20 @@ export function PayslipEditDialog({ id, name, earnings, deductions, remarks }: {
         successMessage="Payslip updated"
         onSuccess={() => setOpen(false)}
       >
+        {superAdmin && (
+          <FormGrid>
+            <Field
+              label={`Paid days (of ${workingDays})`}
+              name="payableDays"
+              hint={override ? `Corrected by ${override.byName}${override.reason ? `: ${override.reason}` : ""}. Clear it to use the attendance sheet.` : `Attendance sheet: ${payableDays}. Leave blank to keep it.`}
+            >
+              <Input id="payableDays" name="payableDays" type="number" inputMode="decimal" min={0} max={workingDays} step="0.5" defaultValue={override ? String(override.payableDays) : ""} placeholder={String(payableDays)} />
+            </Field>
+            <Field label="Reason" name="reason" required={!draft} hint="Kept in the payslip's history.">
+              <Input id="reason" name="reason" maxLength={500} placeholder="e.g. Attendance corrected for 12 Nov" />
+            </Field>
+          </FormGrid>
+        )}
         <LineList title="Extra earnings" hint="Added to gross pay." lines={earn} onChange={setEarn} addLabel="Add earning" idPrefix={`earn-${id}`} />
         <LineList title="Extra deductions" hint="Subtracted from net pay (for example TDS)." lines={ded} onChange={setDed} addLabel="Add deduction" idPrefix={`ded-${id}`} />
         <Field label="Remarks" name="remarks" hint="Shown on the payslip register only.">

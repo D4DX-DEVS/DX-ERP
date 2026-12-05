@@ -35,7 +35,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/id-card/[tok
   }
 
   const settings = await getSettings();
-  const doc = await idCardPdf({ ...row.card, photo: row.card.photo ?? publicPhoto(row.photo) }, settings);
+  const doc = await idCardPdf({ ...row.card, employeeId: row.employeeId, photo: row.card.photo ?? publicPhoto(row.photo) }, settings);
   const download = new URL(request.url).searchParams.get("download") === "1";
   return pdfResponse(doc, `ID-Card-${row.employeeId}.pdf`, !download);
 }

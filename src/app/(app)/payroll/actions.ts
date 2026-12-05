@@ -12,7 +12,7 @@ import { ID_PREFIX, nextNumber } from "@/lib/counters";
 import { inr, round2 } from "@/lib/format";
 import { monthKey, todayKey } from "@/lib/time";
 import { db } from "@/lib/db";
-import { Expense, PayrollRun, Payslip, SalaryAdvance, User, newId, type Id, type IPayrollRun, type IPayslip, type PayLine } from "@/lib/models";
+import { Expense, PayrollRun, Payslip, SalaryAdvance, User, newId, type Id, type IPayrollRun, type IPayslip, type PayLine, type PayslipOverride } from "@/lib/models";
 import { buildPayslips, payslipDoc, payslipFields, payslipInserts, runTotalsUpdate } from "@/lib/payroll/load";
 import { isPeriod, type ManualLines } from "@/lib/payroll/calc";
 import { KIND_LABEL, PAYROLL_PAYMENT_METHODS, periodLabel } from "@/lib/payroll/constants";
@@ -21,7 +21,7 @@ import { increment, inList, isUniqueViolation, jsonPush, notInList } from "@/lib
 
 const runSchema = z.object({
   period: zs.month("Period"),
-  kind: z.enum(["salary", "stipend"], { error: "Choose salary or stipend" }),
+  kind: z.enum(["all", "salary", "stipend"], { error: "Choose what the run pays" }),
 });
 
 const lineSchema = z.object({
@@ -33,6 +33,10 @@ const linesSchema = z.object({
   earnings: z.array(lineSchema).max(20, "Too many earning lines"),
   deductions: z.array(lineSchema).max(20, "Too many deduction lines"),
   remarks: zs.optText(500),
+  /** Super admin only: corrected paid days (blank = from the attendance sheet). */
+  payableDays: zs.optNum({ min: 0, max: 31 }),
+  /** Why the super admin changed a payslip (required outside a draft run, and for corrected paid days). */
+  reason: zs.optText(500),
 });
 
 const paymentSchema = z.object({
@@ -80,10 +84,30 @@ const linesText = (earnings: PayLine[], deductions: PayLine[]) =>
     .join(" · ") || "No manual lines";
 const isEditor = (run: Pick<IPayrollRun, "editors">, user: CurrentUser) => (run.editors ?? []).includes(user.id);
 
-/** Guards the writes of a long calculation against the run having been verified or cancelled in the meantime. */
-async function assertStillDraft(runId: Id): Promise<void> {
-  const [hit] = await db().select({ id: PayrollRun._id }).from(PayrollRun).where(and(eq(PayrollRun._id, runId), eq(PayrollRun.status, "draft"))).limit(1);
+/** Guards the writes of a long calculation against the run having changed status (verified, paid, cancelled) meanwhile. */
+async function assertRunStatus(runId: Id, status: IPayrollRun["status"] = "draft"): Promise<void> {
+  const [hit] = await db().select({ id: PayrollRun._id }).from(PayrollRun).where(and(eq(PayrollRun._id, runId), eq(PayrollRun.status, status))).limit(1);
   if (!hit) throw new ActionError("This run was changed by someone else while it was being calculated. Reload and try again.");
+}
+
+/** Runs whose unpaid payslips the super admin may still correct (and that preparers may change while draft). */
+const EDITABLE_RUN = ["draft", "verified", "approved"] as const;
+
+/** Whether `user` may change payslips of `run`: preparers while it is a draft, the super admin until it is paid. */
+function canEditRun(run: Pick<IPayrollRun, "status">, user: CurrentUser): boolean {
+  if (run.status === "draft") return true;
+  return user.isSuperAdmin && (EDITABLE_RUN as readonly string[]).includes(run.status);
+}
+
+/** The manual lines and paid-day overrides of a run's payslips, kept across recalculations. */
+async function keptEdits(runId: Id) {
+  const existing = await db()
+    .select({ user: Payslip.user, status: Payslip.status, earnings: Payslip.earnings, deductions: Payslip.deductions, override: Payslip.override })
+    .from(Payslip)
+    .where(eq(Payslip.run, runId));
+  const manual = new Map<string, ManualLines>(existing.map((p) => [p.user, { earnings: manualOf(p.earnings), deductions: manualOf(p.deductions) }]));
+  const overrides = new Map<string, PayslipOverride>(existing.filter((p) => p.override).map((p) => [p.user, p.override!]));
+  return { existing, manual, overrides };
 }
 
 /**
@@ -114,20 +138,36 @@ export async function createPayrollRun(input: Record<string, unknown>): Promise<
     if (!isPeriod(data.period)) throw new ActionError("Choose a valid month.", { period: "Choose a valid month" });
     if (data.period > monthKey()) throw new ActionError("Payroll cannot be prepared for a future month.", { period: "Cannot be in the future" });
 
+    // An "all" run pays salaries and stipends, so it clashes with any other run of the month; a salary or stipend run
+    // clashes with one of its own kind or an "all" run.
     const [clash] = await db()
-      .select({ runNo: PayrollRun.runNo })
+      .select({ runNo: PayrollRun.runNo, kind: PayrollRun.kind })
       .from(PayrollRun)
-      .where(and(eq(PayrollRun.period, data.period), eq(PayrollRun.kind, data.kind), ne(PayrollRun.status, "cancelled")))
+      .where(and(eq(PayrollRun.period, data.period), data.kind === "all" ? undefined : inList(PayrollRun.kind, [data.kind, "all"]), ne(PayrollRun.status, "cancelled")))
       .limit(1);
-    if (clash) throw new ActionError(`A ${KIND_LABEL[data.kind].toLowerCase()} run for ${periodLabel(data.period)} already exists (${clash.runNo}). Cancel it first to start again.`, { period: "A run already exists for this month" });
+    if (clash) {
+      throw new ActionError(`A ${KIND_LABEL[clash.kind].toLowerCase()} run for ${periodLabel(data.period)} already exists (${clash.runNo}). Cancel or delete it first to start again.`, {
+        period: "A run already exists for this month",
+      });
+    }
 
     const build = await buildPayslips({ period: data.period, kind: data.kind });
+    // Nobody is paid until everyone's pay is set: a run without them would silently leave them out.
+    if (build.missingPay.length > 0) {
+      const names = build.missingPay.map((m) => m.name);
+      throw new ActionError(
+        `Set the salary or stipend of ${names.length === 1 ? names[0] : `${names.length} people`} first${names.length > 1 ? ` (${names.slice(0, 5).join(", ")}${names.length > 5 ? "…" : ""})` : ""}. Open Staff pay on the Payroll page, or Edit on their profile.`,
+        { kind: "Pay not set for some people" },
+      );
+    }
     const skipped = build.skipped.map((s) => `${s.name} (${s.reason})`);
     if (build.calcs.length === 0) {
       throw new ActionError(
         data.kind === "stipend"
-          ? "No interns or trainees with an eligible stipend are active in this month."
-          : `No employees to pay for this month.${skipped.length ? ` Skipped: ${skipped.slice(0, 3).join(", ")}.` : ""}`,
+          ? "Nobody paid a stipend is employed in this month."
+          : data.kind === "salary"
+            ? `Nobody paid a salary is employed in this month.${skipped.length ? ` Skipped: ${skipped.slice(0, 3).join(", ")}.` : ""}`
+            : `Nobody to pay for this month.${skipped.length ? ` Skipped: ${skipped.slice(0, 3).join(", ")}.` : ""}`,
       );
     }
 
@@ -148,7 +188,7 @@ export async function createPayrollRun(input: Record<string, unknown>): Promise<
           preparedByName: user.name,
           history: [entry(user, "created")],
         }),
-        ...payslipInserts(build.calcs.map((c) => ({ ...payslipDoc(c, { id: runId, period: data.period, kind: data.kind }), status: "draft" as const }))),
+        ...payslipInserts(build.calcs.map((c) => ({ ...payslipDoc(c, { id: runId, period: data.period }), status: "draft" as const }))),
         runTotalsUpdate(runId, build.workingDays),
       ]);
     } catch (error) {
@@ -161,41 +201,52 @@ export async function createPayrollRun(input: Record<string, unknown>): Promise<
   }, "Run created");
 }
 
-/** Recalculates every payslip of a draft run; manual lines and remarks are kept. */
+/**
+ * Recalculates the payslips of a run from the attendance sheet; manual lines, corrected paid days and remarks are kept.
+ * Preparers recalculate draft runs (people who joined or left are added / removed). The super admin can also
+ * recalculate a verified or approved run: its unpaid payslips are updated in place, keeping their status.
+ */
 export async function recalculateRun(id: string): Promise<ActionResult<{ added: number; removed: number }>> {
   return runAction(async () => {
     const user = await actionPermission("payroll.prepare");
     const run = await loadRun(id);
-    if (run.status !== "draft") throw new ActionError("Only draft runs can be recalculated.");
+    if (!canEditRun(run, user)) throw new ActionError(user.isSuperAdmin ? "Paid and cancelled runs can't be recalculated." : "Only draft runs can be recalculated.");
+    const draft = run.status === "draft";
 
-    const existing = await db().select({ user: Payslip.user, earnings: Payslip.earnings, deductions: Payslip.deductions }).from(Payslip).where(eq(Payslip.run, run._id));
-    const manual = new Map<string, ManualLines>(existing.map((p) => [p.user, { earnings: manualOf(p.earnings), deductions: manualOf(p.deductions) }]));
-    const build = await buildPayslips({ period: run.period, kind: run.kind, runId: id, manual });
-    await assertStillDraft(run._id);
+    const { existing, manual, overrides } = await keptEdits(run._id);
+    const build = await buildPayslips({ period: run.period, kind: run.kind, runId: id, manual, overrides, only: draft ? undefined : existing.filter((p) => p.status !== "paid").map((p) => p.user) });
+    await assertRunStatus(run._id, run.status);
 
     const known = new Set(existing.map((p) => p.user));
     const keep = new Set(build.calcs.map((c) => c.userId));
-    const ref = { id, period: run.period, kind: run.kind };
+    const ref = { id, period: run.period };
     const updates = build.calcs
       .filter((calc) => known.has(calc.userId))
-      .map((calc) => db().update(Payslip).set(payslipFields(calc)).where(and(eq(Payslip.run, run._id), eq(Payslip.user, calc.userId), eq(Payslip.status, "draft"))));
-    const fresh = build.calcs.filter((calc) => !known.has(calc.userId));
+      .map((calc) => db().update(Payslip).set(payslipFields(calc)).where(and(eq(Payslip.run, run._id), eq(Payslip.user, calc.userId), inList(Payslip.status, ["draft", "approved"]))));
+    const fresh = draft ? build.calcs.filter((calc) => !known.has(calc.userId)) : [];
     const added = fresh.length;
-    const removedUsers = [...known].filter((u) => !keep.has(u));
+    const removedUsers = draft ? [...known].filter((u) => !keep.has(u)) : [];
     // Payslip changes, the run's totals and its edit trail are applied together.
     await runBatch([
       ...updates,
       ...payslipInserts(fresh.map((calc) => ({ ...payslipDoc(calc, ref), status: "draft" as const }))),
       ...(removedUsers.length ? [db().delete(Payslip).where(and(eq(Payslip.run, run._id), inList(Payslip.user, removedUsers), eq(Payslip.status, "draft")))] : []),
       runTotalsUpdate(run._id, build.workingDays),
-      db().update(PayrollRun).set({ history: jsonPush(PayrollRun.history, entry(user, "recalculated")), editors: addEditor(user._id) }).where(eq(PayrollRun._id, run._id)),
+      db()
+        .update(PayrollRun)
+        .set({ history: jsonPush(PayrollRun.history, entry(user, "recalculated", draft ? undefined : `Re-synced with attendance after ${run.status}`)), editors: addEditor(user._id) })
+        .where(eq(PayrollRun._id, run._id)),
     ]);
     await audit(user, { action: "update", entity: "payroll_run", entityId: run._id, ref: run.runNo, summary: `Recalculated ${runTitle(run)} (${build.calcs.length} payslips, ${added} added, ${removedUsers.length} removed)` });
     return { added, removed: removedUsers.length };
   }, "Run recalculated");
 }
 
-/** Replaces the manual lines (bonus, incentive, overtime, TDS, other) and remarks of a draft payslip. */
+/**
+ * Changes one payslip: its manual lines (bonus, incentive, overtime, TDS, other) and remarks, and — super admin only —
+ * the paid days (an override of the attendance figure). Preparers edit draft runs; the super admin can edit any unpaid
+ * payslip of a draft, verified or approved run, giving a reason.
+ */
 export async function savePayslipLines(payslipId: string, input: Record<string, unknown>): Promise<ActionResult<null>> {
   return runAction(async () => {
     const user = await actionPermission("payroll.prepare");
@@ -204,33 +255,136 @@ export async function savePayslipLines(payslipId: string, input: Record<string, 
     const [slip] = await db().select().from(Payslip).where(eq(Payslip._id, payslipId)).limit(1);
     if (!slip) throw new ActionError("Payslip not found.");
     const run = await loadRun(slip.run);
-    if (run.status !== "draft" || slip.status !== "draft") throw new ActionError("Approved and paid payslips are locked. Only draft runs can be edited.");
+    if (!canEditRun(run, user) || slip.status === "paid" || slip.status === "on_hold") {
+      throw new ActionError(user.isSuperAdmin ? "Paid payslips are locked." : "Approved and paid payslips are locked. Only draft runs can be edited.");
+    }
     if (!user.isSuperAdmin && slip.user === user.id) throw new ActionError("You can't edit your own payslip. Ask another payroll preparer.");
+
+    // Corrected paid days: super admin only; blank = back to the attendance sheet.
+    let override: PayslipOverride | null = slip.override ?? null;
+    if (user.isSuperAdmin && Object.hasOwn(input, "payableDays")) {
+      if (data.payableDays === undefined) override = null;
+      else if (data.payableDays > slip.workingDays) throw new ActionError(`Paid days can't be more than the ${slip.workingDays} days of the month.`, { payableDays: `At most ${slip.workingDays}` });
+      else if (!override || override.payableDays !== data.payableDays) {
+        override = { payableDays: round2(data.payableDays), reason: data.reason ?? "", by: user._id, byName: user.name, at: new Date() };
+      }
+    }
+    const overrideChanged = (override?.payableDays ?? null) !== (slip.override?.payableDays ?? null);
+    if (user.isSuperAdmin && (run.status !== "draft" || (overrideChanged && override)) && !data.reason) {
+      throw new ActionError("Give a reason for the change — it is kept in the payslip's history.", { reason: "Give a reason" });
+    }
 
     const toLines = (lines: { name: string; amount: number }[], prefix: string): PayLine[] =>
       lines.filter((l) => l.amount > 0).map((l, i) => ({ key: `${prefix}:${i}`, name: l.name, amount: round2(l.amount), source: "manual" as const }));
     const manual = new Map<string, ManualLines>([[slip.user, { earnings: toLines(data.earnings, "manual-earning"), deductions: toLines(data.deductions, "manual-deduction") }]]);
     // Rebuild this one payslip so advance recovery still respects the new net pay.
-    const build = await buildPayslips({ period: run.period, kind: run.kind, runId: run._id, manual, only: [slip.user] });
+    const build = await buildPayslips({ period: run.period, kind: run.kind, runId: run._id, manual, overrides: override ? new Map([[slip.user, override]]) : undefined, only: [slip.user] });
     const calc = build.calcs[0];
     if (!calc) throw new ActionError("This person is no longer eligible for the run. Recalculate the run to refresh it.");
-    await assertStillDraft(run._id);
+    await assertRunStatus(run._id, run.status);
     // The amounts are kept on the payslip and the run (both only readable with `payroll.view`), never in the audit trail.
-    const change = { ...entry(user, "lines_edited", data.remarks || undefined), from: linesText(manualOf(slip.earnings), manualOf(slip.deductions)), to: linesText(calc.earnings.filter((l) => l.source === "manual"), calc.deductions.filter((l) => l.source === "manual")) };
+    const daysNote = overrideChanged ? (override ? `Paid days set to ${override.payableDays} (attendance overridden)` : "Paid days back to the attendance sheet") : "";
+    const to = [linesText(calc.earnings.filter((l) => l.source === "manual"), calc.deductions.filter((l) => l.source === "manual")), daysNote].filter(Boolean).join(" · ");
+    const change = { ...entry(user, "lines_edited", data.reason || data.remarks || undefined), from: linesText(manualOf(slip.earnings), manualOf(slip.deductions)), to };
     await runBatch([
       db()
         .update(Payslip)
         .set({ ...payslipFields(calc), remarks: data.remarks ?? "", history: jsonPush(Payslip.history, change) })
-        .where(and(eq(Payslip._id, slip._id), eq(Payslip.status, "draft"))),
+        .where(and(eq(Payslip._id, slip._id), inList(Payslip.status, ["draft", "approved"]))),
       db()
         .update(PayrollRun)
-        .set({ editors: addEditor(user._id), history: jsonPush(PayrollRun.history, entry(user, "lines_edited", `${slip.snapshot.name}: ${change.to}`)) })
+        .set({ editors: addEditor(user._id), history: jsonPush(PayrollRun.history, entry(user, "lines_edited", `${slip.snapshot.name}: ${change.to}${data.reason ? ` — ${data.reason}` : ""}`)) })
         .where(eq(PayrollRun._id, run._id)),
       runTotalsUpdate(run._id),
     ]);
-    await audit(user, { action: "update", entity: "payslip", entityId: slip._id, ref: slip.snapshot.name, summary: `Edited manual lines of ${slip.snapshot.name} in ${runTitle(run)}` });
+    await audit(user, { action: "update", entity: "payslip", entityId: slip._id, ref: slip.snapshot.name, summary: `Edited the payslip of ${slip.snapshot.name} in ${runTitle(run)}${data.reason ? `: ${data.reason}` : ""}` });
     return null;
   }, "Payslip updated");
+}
+
+/** Recalculates one payslip from the attendance sheet, dropping corrected paid days (manual lines are kept). */
+export async function resyncPayslip(payslipId: string): Promise<ActionResult<null>> {
+  return runAction(async () => {
+    const user = await actionPermission("payroll.prepare");
+    if (!isObjectId(payslipId)) throw new ActionError("Payslip not found.");
+    const [slip] = await db().select().from(Payslip).where(eq(Payslip._id, payslipId)).limit(1);
+    if (!slip) throw new ActionError("Payslip not found.");
+    const run = await loadRun(slip.run);
+    if (!canEditRun(run, user) || slip.status === "paid" || slip.status === "on_hold") throw new ActionError("Paid payslips are locked.");
+    if (!user.isSuperAdmin && slip.user === user.id) throw new ActionError("You can't edit your own payslip. Ask another payroll preparer.");
+    const manual = new Map<string, ManualLines>([[slip.user, { earnings: manualOf(slip.earnings), deductions: manualOf(slip.deductions) }]]);
+    const build = await buildPayslips({ period: run.period, kind: run.kind, runId: run._id, manual, only: [slip.user] });
+    const calc = build.calcs[0];
+    if (!calc) throw new ActionError("This person is no longer eligible for the run. Recalculate the run to refresh it.");
+    await assertRunStatus(run._id, run.status);
+    const note = `Re-synced with attendance: ${calc.payableDays} paid days${slip.override ? ` (was ${slip.override.payableDays}, set by ${slip.override.byName})` : ""}`;
+    await runBatch([
+      db()
+        .update(Payslip)
+        .set({ ...payslipFields(calc), history: jsonPush(Payslip.history, { ...entry(user, "resynced", note), from: `${slip.payableDays} days · net ${inr(slip.net, true)}`, to: `${calc.payableDays} days · net ${inr(calc.net, true)}` }) })
+        .where(and(eq(Payslip._id, slip._id), inList(Payslip.status, ["draft", "approved"]))),
+      db()
+        .update(PayrollRun)
+        .set({ editors: addEditor(user._id), history: jsonPush(PayrollRun.history, entry(user, "resynced", `${slip.snapshot.name}: ${note}`)) })
+        .where(eq(PayrollRun._id, run._id)),
+      runTotalsUpdate(run._id),
+    ]);
+    await audit(user, { action: "update", entity: "payslip", entityId: slip._id, ref: slip.snapshot.name, summary: `Re-synced the payslip of ${slip.snapshot.name} in ${runTitle(run)} with attendance` });
+    return null;
+  }, "Payslip re-synced with attendance");
+}
+
+/**
+ * Super admin: deletes a run and its payslips for good. Payslips already paid are undone first — their advance
+ * recoveries are given back and reimbursements paid through them return to "approved", so the next run picks them up.
+ */
+export async function deleteRun(id: string, reason: string): Promise<ActionResult<null>> {
+  return runAction(async () => {
+    const user = await actionPermission("payroll.prepare");
+    if (!user.isSuperAdmin) throw new ActionError("Only the super admin can delete a payroll run.");
+    const note = parse(zs.text("Reason", 500), reason);
+    const run = await loadRun(id);
+    const paid = await db()
+      .select({ _id: Payslip._id, period: Payslip.period, advanceRecoveries: Payslip.advanceRecoveries, reimbursedExpenses: Payslip.reimbursedExpenses })
+      .from(Payslip)
+      .where(and(eq(Payslip.run, run._id), eq(Payslip.status, "paid")));
+
+    // Undo the side effects of paid payslips. Each statement only applies while its effect is still there, so a
+    // retry after a failure never undoes anything twice.
+    const undo: BatchItem<"sqlite">[] = [];
+    for (const slip of paid) {
+      for (const r of slip.advanceRecoveries) {
+        undo.push(
+          db()
+            .update(SalaryAdvance)
+            .set({
+              recovered: sql`max(0, round(coalesce(${SalaryAdvance.recovered}, 0) - ${r.amount}, 2))`,
+              recoveries: sql`(select coalesce(json_group_array(json(value)), '[]') from json_each(${SalaryAdvance.recoveries}) where coalesce(json_extract(value, '$.payslip'), '') <> ${slip._id})`,
+              status: "open",
+            })
+            .where(and(eq(SalaryAdvance._id, r.advance), sql`exists (select 1 from json_each(${SalaryAdvance.recoveries}) where json_extract(value, '$.payslip') = ${slip._id})`)),
+        );
+      }
+      if (slip.reimbursedExpenses.length > 0) {
+        undo.push(
+          db()
+            .update(Expense)
+            .set({ status: "approved", payment: null, history: jsonPush(Expense.history, entry(user, "payment_reversed", `Payroll run ${run.runNo} was deleted`)) })
+            .where(and(inList(Expense._id, slip.reimbursedExpenses), eq(Expense.status, "paid"), sql`json_extract(${Expense.payment}, '$.viaPayroll') = 1`)),
+        );
+      }
+    }
+    for (let i = 0; i < undo.length; i += 80) await runBatch(undo.slice(i, i + 80));
+    await runBatch([db().delete(Payslip).where(eq(Payslip.run, run._id)), db().delete(PayrollRun).where(eq(PayrollRun._id, run._id))]);
+    await audit(user, {
+      action: "delete",
+      entity: "payroll_run",
+      entityId: run._id,
+      ref: run.runNo,
+      summary: `Deleted ${runTitle(run)} (${run.status}, ${run.totals.count} payslips${paid.length ? `, ${paid.length} paid undone` : ""}): ${note}`,
+    });
+    return null;
+  }, "Run deleted");
 }
 
 /** HR / Finance confirm attendance, leave and employment details are right; the run goes to management. */

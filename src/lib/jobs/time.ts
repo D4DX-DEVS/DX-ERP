@@ -10,10 +10,11 @@ import { inList, notInList } from "@/lib/sql";
 import { addDays, fmtDate, todayKey, zonedDateTime } from "@/lib/time";
 import { notifyBatch, type BatchedNotification } from "./batch";
 import type { Job } from "./registry";
+import { EXITED_STATUS_KEYS } from "@/lib/staff-status";
 
 const HOUR = 3_600_000;
 const STAFF = ["employee", "trainee", "intern"] as const;
-const EXITED = ["resigned", "terminated", "inactive"];
+const EXITED = EXITED_STATUS_KEYS;
 const PENDING_LEAVE: LeaveStatus[] = ["pending_manager", "pending_hr"];
 
 function waited(since: Date): string {

@@ -7,12 +7,26 @@ import { ActionForm, Field, FormActions, FormGrid, FormSection, SubmitButton } f
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
 import { Checkbox, Input, Select, Switch } from "@/components/ui/input";
+import { Tag } from "@/components/ui/chip";
+import { Lock } from "lucide-react";
+import { inr } from "@/lib/format";
 import { PeoplePicker, type PickerOption } from "@/components/ui/people-picker";
 import { cn } from "@/lib/cn";
 import { createPerson } from "../actions";
 import { ContractPeriodFields, PhoneFields } from "../_components/contact-fields";
-import { MoneyLines } from "../_components/money-lines";
-import { BLOOD_GROUPS, DEFAULT_EMPLOYMENT_TYPE, DEFAULT_ROLE_FOR, EMPLOYMENT_TYPE_OPTIONS, GENDER_OPTIONS, NEW_PERSON_TYPES, STIPEND_PERIODS, type NewPersonType } from "../_lib/constants";
+import {
+  BLOOD_GROUPS,
+  DEFAULT_ROLE_FOR,
+  DEFAULT_WORK_TYPE,
+  defaultPayKind,
+  GENDER_OPTIONS,
+  PAY_KIND_OPTIONS,
+  personTypeFor,
+  TIME_TYPE_OPTIONS,
+  WORK_TYPE_OPTIONS,
+  type NewPersonType,
+  type WorkTypeKey,
+} from "../_lib/constants";
 
 interface Props {
   today: string;
@@ -29,21 +43,25 @@ interface Props {
 export function NewPersonForm({ today, defaultType, roles, departments, designations, people, documentCategories, canSalary, canAccess }: Props) {
   const router = useRouter();
   const roleFor = (type: NewPersonType) => (roles.some((r) => r.key === DEFAULT_ROLE_FOR[type]) ? DEFAULT_ROLE_FOR[type] : (roles[0]?.key ?? ""));
-  const [personType, setPersonType] = useState<NewPersonType>(defaultType);
+  const [workType, setWorkType] = useState<WorkTypeKey>(DEFAULT_WORK_TYPE[defaultType]);
   const [role, setRole] = useState(roleFor(defaultType));
-  const [employmentType, setEmploymentType] = useState(DEFAULT_EMPLOYMENT_TYPE[defaultType]);
   const [department, setDepartment] = useState("");
-  const [stipend, setStipend] = useState(false);
   const [reportsToSelf, setReportsToSelf] = useState(false);
   const [joiningDate, setJoiningDate] = useState(today);
+  const [payKind, setPayKind] = useState<string>(defaultPayKind(DEFAULT_WORK_TYPE[defaultType]));
+  const [monthly, setMonthly] = useState("");
+  const personType = personTypeFor(workType);
   const internLike = personType !== "employee";
   const shownDesignations = designations.filter((d) => !department || !d.department || d.department === department);
   const docs = documentCategories.filter((c) => c.appliesTo.includes(personType));
+  const monthlyValue = Number(monthly.replace(/,/g, ""));
+  const annual = Number.isFinite(monthlyValue) && monthlyValue > 0 ? monthlyValue * 12 : 0;
 
-  function choose(type: NewPersonType) {
-    setPersonType(type);
-    setRole(roleFor(type));
-    setEmploymentType(DEFAULT_EMPLOYMENT_TYPE[type]);
+  function choose(type: WorkTypeKey) {
+    const nextPersonType = personTypeFor(type);
+    if (nextPersonType !== personType) setRole(roleFor(nextPersonType));
+    setWorkType(type);
+    setPayKind(defaultPayKind(type));
   }
 
   return (
@@ -91,19 +109,19 @@ export function NewPersonForm({ today, defaultType, roles, departments, designat
               </FormGrid>
             </FormSection>
 
-            <FormSection title="Role & reporting" description="Fields change with the person type. Trainees and interns get a mentor and an end date.">
+            <FormSection title="Role & reporting" description="The work type decides the employee code (INT, TRN or EMP). Trainees and interns get a mentor and an end date.">
               <fieldset className="flex flex-col gap-2">
-                <legend className="mb-2 text-[13px] font-semibold text-ink-2">Person type</legend>
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                  {NEW_PERSON_TYPES.map((t) => (
+                <legend className="mb-2 text-[13px] font-semibold text-ink-2">Work type</legend>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+                  {WORK_TYPE_OPTIONS.map((t) => (
                     <label
                       key={t.value}
                       className={cn(
                         "flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500",
-                        personType === t.value ? "border-2 border-brand-600 bg-brand-50" : "border-line-strong bg-white hover:bg-field",
+                        workType === t.value ? "border-2 border-brand-600 bg-brand-50" : "border-line-strong bg-white hover:bg-field",
                       )}
                     >
-                      <input type="radio" name="personType" value={t.value} checked={personType === t.value} onChange={() => choose(t.value)} className="mt-0.5 size-[18px] accent-brand-600" />
+                      <input type="radio" name="workType" value={t.value} checked={workType === t.value} onChange={() => choose(t.value)} className="mt-0.5 size-[18px] accent-brand-600" />
                       <span>
                         <strong className="block font-semibold text-ink">{t.label}</strong>
                         <span className="text-xs text-muted">{t.hint}</span>
@@ -122,9 +140,9 @@ export function NewPersonForm({ today, defaultType, roles, departments, designat
                     ))}
                   </Select>
                 </Field>
-                <Field label="Employment type" name="employmentType">
-                  <Select id="employmentType" name="employmentType" value={employmentType} onChange={(e) => setEmploymentType(e.target.value)}>
-                    {EMPLOYMENT_TYPE_OPTIONS.map((o) => (
+                <Field label="Full-time / part-time" name="employmentType">
+                  <Select id="employmentType" name="employmentType" defaultValue="full_time">
+                    {TIME_TYPE_OPTIONS.map((o) => (
                       <option key={o.value} value={o.value}>
                         {o.label}
                       </option>
@@ -180,7 +198,7 @@ export function NewPersonForm({ today, defaultType, roles, departments, designat
             </FormSection>
 
             {internLike && (
-              <FormSection title={personType === "intern" ? "Internship" : "Traineeship"} description="Dates, mentor and stipend. Objectives can be added from the internship page.">
+              <FormSection title={personType === "intern" ? "Internship" : "Traineeship"} description="Dates and mentor. Objectives can be added from the internship page.">
                 <FormGrid>
                   <Field label="Start date" name="internStartDate">
                     <Input id="internStartDate" name="internStartDate" type="date" defaultValue={today} />
@@ -200,41 +218,51 @@ export function NewPersonForm({ today, defaultType, roles, departments, designat
                   <Field label="Mentor" name="mentor">
                     <PeoplePicker name="mentor" options={people} placeholder="Select mentor" />
                   </Field>
-                  <div className="sm:col-span-2">
-                    <Switch name="stipendEligible" label="Stipend eligible" description="Included in stipend payroll runs" checked={stipend} onChange={(e) => setStipend(e.target.checked)} />
-                  </div>
-                  {stipend && (
-                    <>
-                      <Field label="Stipend amount (₹)" name="stipendAmount">
-                        <Input id="stipendAmount" name="stipendAmount" inputMode="decimal" placeholder="12000" />
-                      </Field>
-                      <Field label="Period" name="stipendPeriod">
-                        <Select id="stipendPeriod" name="stipendPeriod" defaultValue="monthly">
-                          {STIPEND_PERIODS.map((p) => (
-                            <option key={p.value} value={p.value}>
-                              {p.label}
-                            </option>
-                          ))}
-                        </Select>
-                      </Field>
-                    </>
-                  )}
                 </FormGrid>
               </FormSection>
             )}
 
-            {canSalary && !internLike && (
-              <FormSection title="Salary" description="Restricted — visible only to people with access to confidential records.">
-                <FormGrid>
-                  <Field label="Basic salary (₹ / month)" name="salaryBasic">
-                    <Input id="salaryBasic" name="salaryBasic" inputMode="decimal" placeholder="42000" />
+            {canSalary && (
+              <FormSection
+                title={
+                  <span className="inline-flex items-center gap-2">
+                    Salary / stipend
+                    <Tag tone="gray" className="gap-1 bg-navy text-white">
+                      <Lock className="size-3" aria-hidden /> Restricted
+                    </Tag>
+                  </span>
+                }
+                description="Payroll pays from this monthly amount and the attendance sheet. Allowances and deductions can be split out later on the Salary tab."
+              >
+                <FormGrid cols={3}>
+                  <Field label="Paid as" name="payKind" required>
+                    <Select id="payKind" name="payKind" value={payKind} onChange={(e) => setPayKind(e.target.value)}>
+                      <option value="">Set later</option>
+                      {PAY_KIND_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </Select>
                   </Field>
-                  <Field label="Effective from" name="salaryEffectiveFrom">
-                    <Input id="salaryEffectiveFrom" name="salaryEffectiveFrom" type="date" defaultValue={today} />
-                  </Field>
+                  {payKind !== "unpaid" && payKind !== "" && (
+                    <>
+                      <Field label={`${payKind === "stipend" ? "Stipend" : "Salary"} per month (₹)`} name="payMonthly" required>
+                        <Input id="payMonthly" name="payMonthly" inputMode="decimal" value={monthly} onChange={(e) => setMonthly(e.target.value)} placeholder="25000" />
+                      </Field>
+                      <Field label="Annual (auto)">
+                        <Input id="payAnnual" value={annual > 0 ? inr(annual) : ""} placeholder="—" readOnly tabIndex={-1} />
+                      </Field>
+                    </>
+                  )}
                 </FormGrid>
-                <MoneyLines label="Allowances" prefix="allowance" suggestions={["House rent allowance", "Conveyance allowance", "Special allowance"]} />
-                <MoneyLines label="Deductions" prefix="deduction" suggestions={["Provident fund", "Professional tax"]} />
+                {payKind !== "" && (
+                  <FormGrid>
+                    <Field label="Effective from" name="payEffectiveFrom">
+                      <Input id="payEffectiveFrom" name="payEffectiveFrom" type="date" defaultValue={joiningDate} key={joiningDate} />
+                    </Field>
+                  </FormGrid>
+                )}
               </FormSection>
             )}
 

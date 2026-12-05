@@ -891,6 +891,7 @@ const payrollSummary = defineReport<RunRow>({
       label: "Kind",
       type: "select",
       options: [
+        { value: "all", label: "Salary & stipend" },
         { value: "salary", label: "Salary" },
         { value: "stipend", label: "Stipend" },
       ],
@@ -911,7 +912,7 @@ const payrollSummary = defineReport<RunRow>({
         paidAt: PayrollRun.paidAt,
       })
       .from(PayrollRun)
-      .where(and(gte(PayrollRun.period, from), lte(PayrollRun.period, to), ne(PayrollRun.status, "cancelled"), f.kind ? eq(PayrollRun.kind, f.kind as "salary" | "stipend") : undefined))
+      .where(and(gte(PayrollRun.period, from), lte(PayrollRun.period, to), ne(PayrollRun.status, "cancelled"), f.kind ? eq(PayrollRun.kind, f.kind as "salary" | "stipend" | "all") : undefined))
       .orderBy(desc(PayrollRun.period), asc(PayrollRun.kind));
     const rows: RunRow[] = runs.map((r) => ({
       period: r.period,
