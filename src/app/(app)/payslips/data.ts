@@ -3,18 +3,17 @@ import { and, desc, eq, gte, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { can, type CurrentUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { PayrollRun, Payslip, type IPayslip } from "@/lib/models";
-import { inList } from "@/lib/sql";
 import { isObjectId } from "@/lib/validation";
 import { round2 } from "@/lib/format";
 
 /**
- * Who may open a payslip: its owner once it is approved or paid, and anyone with `payroll.view`.
- * "hidden" is used for a draft that belongs to the viewer (they get a 404, not a hint that it exists).
+ * Who may open a payslip: its owner once it is paid, and anyone with `payroll.view`.
+ * "hidden" is used for an unpaid payslip of the viewer (they get a 404, not a hint that it exists).
  */
 export function payslipAccess(viewer: CurrentUser, slip: Pick<IPayslip, "user" | "status">): "ok" | "forbidden" | "hidden" {
   if (can(viewer, "payroll.view")) return "ok";
   if (slip.user !== viewer.id) return "forbidden";
-  return slip.status === "approved" || slip.status === "paid" ? "ok" : "hidden";
+  return slip.status === "paid" ? "ok" : "hidden";
 }
 
 export interface PayslipListItem {
@@ -43,7 +42,7 @@ export function fiscalOfPeriod(period: string): { label: string; from: string; t
 
 /**
  * Loads a payslip with the month list of the same person. Without an id it shows the signed-in person's latest
- * approved or paid payslip.
+ * paid payslip.
  */
 export async function loadPayslipPage(viewer: CurrentUser, id?: string): Promise<PayslipPageResult> {
   let slip: IPayslip | null = null;
@@ -68,7 +67,7 @@ export async function loadPayslipPage(viewer: CurrentUser, id?: string): Promise
     .where(
       and(
         eq(Payslip.user, ownerId),
-        showDrafts ? undefined : inList(Payslip.status, ["approved", "paid"]),
+        showDrafts ? undefined : eq(Payslip.status, "paid"),
         or(isNull(PayrollRun._id), ne(PayrollRun.status, "cancelled")),
       ),
     )

@@ -24,7 +24,7 @@ export default async function MyPayslipsPage() {
           <EmptyState
             icon={<Banknote className="size-5" />}
             title="No payslips yet"
-            description="Your payslip appears here once the month's payroll has been approved. You will get a notification when it is paid."
+            description="Your payslip appears here once your pay for the month has been paid. You will get a notification when it is ready."
             action={user.personType === "admin" ? <ButtonLink href="/payroll">Open payroll</ButtonLink> : undefined}
           />
         </div>

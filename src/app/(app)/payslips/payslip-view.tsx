@@ -146,6 +146,26 @@ export function PayslipView({ data, company, footer }: { data: PayslipPageData; 
           </div>
         </div>
         {footer && <div className="text-[11px] text-muted">{footer}</div>}
+
+        {/* A paid payslip is sealed and signed (the PDF carries the same block). */}
+        {paid && (
+          <div className="flex items-center justify-end gap-6 pt-2">
+            {company.seal && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={company.seal.url} alt="Company seal" className="size-24 object-contain" />
+            )}
+            <div className="flex flex-col items-center gap-1 text-center">
+              <strong className="text-[13px] text-ink">For {company.legalName || company.name}</strong>
+              {company.signature ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={company.signature.url} alt="Authorised signature" className="h-14 w-auto object-contain" />
+              ) : (
+                <div className="h-14" />
+              )}
+              <span className="text-xs text-muted">Authorised Signatory</span>
+            </div>
+          </div>
+        )}
       </article>
 
       <aside className="flex w-full min-w-[220px] flex-[1_1_240px] flex-col gap-4">
@@ -168,7 +188,7 @@ export function PayslipView({ data, company, footer }: { data: PayslipPageData; 
         </Card>
         {!paid && (
           <div className="rounded-[14px] bg-brand-50 px-[18px] py-4 text-[13px] leading-relaxed text-brand-700">
-            {slip.status === "approved" ? "This payslip is approved. Payment is being processed — you will be notified when it is paid." : "This is a draft and may still change."}
+            {slip.status === "approved" ? "Approved, not paid yet." : "This is a draft and may still change."} {slip.snapshot.name} sees this payslip once it is marked as paid.
           </div>
         )}
       </aside>

@@ -425,7 +425,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     invoiceNotes: "Thank you for your business.",
     invoiceTerms: "Payment is due by the specified date. Please include the invoice number with your payment.",
     proposalTerms: "This proposal is valid until the date shown. Prices exclude applicable taxes unless stated.",
-    payslipFooter: "This is a system-generated payslip and does not require a signature.",
+    payslipFooter: "This is a system-generated payslip.",
     certificateText:
       "This is to certify that {name} has successfully completed an internship with {company} as {role} from {start} to {end}. During the internship, {firstName} showed commitment, a willingness to learn and contributed to the work of the team. We wish {firstName} every success.",
     bankDetails: "",
