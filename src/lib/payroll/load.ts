@@ -39,6 +39,7 @@ import {
   type ManualLines,
   type PayResult,
   type ReimbursementInput,
+  type Window,
 } from "./calc";
 
 /** Everything needed to write one Payslip document, as produced by `buildPayslips`. */
@@ -90,6 +91,38 @@ function stipendFor(u: { salary: SalaryStructure | null; internship: Internship 
   return st?.eligible && st.amount > 0 ? { amount: st.amount, period: st.period } : undefined;
 }
 
+/** Internships still running. Only their dates limit a stipend: a finished internship's dates are history. */
+const RUNNING_INTERNSHIP = new Set(["registered", "active", "extended"]);
+
+interface PayPerson {
+  personType: string;
+  joiningDate: string | null;
+  salary: SalaryStructure | null;
+  internship: Internship | null;
+  exit: { lastWorkingDay?: string } | null;
+}
+
+/**
+ * What a run of `runKind` does with a person employed in the month: a payslip of `kind` for the days of `window`, or
+ * no payslip and why (`missing` = pay not set). Null = not paid in this kind of run (unpaid, or paid the other kind).
+ */
+function payslipPlan(u: PayPerson, period: string, runKind: PayrollRunKind): { kind: PayrollKind; window: Window } | { reason: string; missing?: true } | null {
+  const pay = payKindOf(u);
+  if (pay === null) return { reason: "Salary / stipend not set", missing: true };
+  if (pay === "unpaid" || (runKind !== "all" && pay !== runKind)) return null;
+  const noun = u.personType === "trainee" ? "Traineeship" : "Internship";
+  const internship = pay === "stipend" && u.internship && RUNNING_INTERNSHIP.has(u.internship.status) ? u.internship : undefined;
+  if (internship?.status === "registered") return { reason: `${noun} has not started` };
+  const left = u.exit?.lastWorkingDay;
+  const window = employmentWindow(period, { joined: u.joiningDate, left, startDate: internship?.startDate, endDate: internship?.endDate });
+  if (window) return { kind: pay, window };
+  const { from, to } = monthRange(period);
+  if (left && left < from) return { reason: `Left on ${fmtDate(left)}` };
+  if (internship?.startDate && internship.startDate > to) return { reason: `${noun} starts on ${fmtDate(internship.startDate)}` };
+  if (internship?.endDate && internship.endDate < from) return { reason: `${noun} ended on ${fmtDate(internship.endDate)}` };
+  return { reason: "Not employed in this month" };
+}
+
 /** People employed at some point of the month (joined by its end, not left before its start). */
 function employedIn(period: string) {
   const { from, to } = monthRange(period);
@@ -108,6 +141,27 @@ export async function peopleWithoutPay(period: string): Promise<{ userId: string
     .where(employedIn(period))
     .orderBy(asc(User.name));
   return rows.filter((u) => payKindOf(u) === null).map((u) => ({ userId: u._id, name: u.name, employeeId: u.employeeId }));
+}
+
+/**
+ * People employed in the run's month who have no payslip in it, and why: their pay or dates, or a change to their
+ * record after the run was last calculated (a recalculation adds them).
+ */
+export async function peopleLeftOut(run: { period: string; kind: PayrollRunKind }, inRun: Set<string>): Promise<SkippedPerson[]> {
+  const users = await db()
+    .select({ _id: User._id, name: User.name, personType: User.personType, joiningDate: User.joiningDate, salary: User.salary, internship: User.internship, exit: User.exit })
+    .from(User)
+    .where(employedIn(run.period))
+    .orderBy(asc(User.name));
+  const out: SkippedPerson[] = [];
+  for (const u of users) {
+    if (inRun.has(u._id)) continue;
+    const plan = payslipPlan(u, run.period, run.kind);
+    if (!plan) continue;
+    const reason = "reason" in plan ? plan.reason : plan.kind === "stipend" && stipendFor(u)?.period === "one_time" ? "One-time stipend (paid once)" : "Not in the last calculation: recalculate to add";
+    out.push({ userId: u._id, name: u.name, reason });
+  }
+  return out;
 }
 
 const trunc = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
@@ -165,20 +219,16 @@ export async function buildPayslips(opts: {
   const skipped: SkippedPerson[] = [];
   const missingPay: SkippedPerson[] = [];
 
-  // Decide who belongs to this kind of run, and what each person's payslip pays.
-  const kindOf = new Map<string, PayrollKind>();
+  // Decide who belongs to this kind of run, what each person's payslip pays and for which days.
+  const plans = new Map<string, { kind: PayrollKind; window: Window }>();
   const included = users.filter((u) => {
-    const pay = payKindOf(u);
-    if (pay === null) {
-      missingPay.push({ userId: u._id, name: u.name, reason: "Salary / stipend not set" });
+    const plan = payslipPlan(u, period, kind);
+    if (!plan) return false;
+    if ("reason" in plan) {
+      (plan.missing ? missingPay : skipped).push({ userId: u._id, name: u.name, reason: plan.reason });
       return false;
     }
-    if (pay === "unpaid" || (kind !== "all" && pay !== kind)) return false;
-    if (pay === "stipend" && u.internship?.status === "registered") {
-      skipped.push({ userId: u._id, name: u.name, reason: "Internship has not started" });
-      return false;
-    }
-    kindOf.set(u._id, pay);
+    plans.set(u._id, plan);
     return true;
   });
   const ids = included.map((u) => u._id);
@@ -261,15 +311,14 @@ export async function buildPayslips(opts: {
   const calcs: PayslipCalc[] = [];
   for (const u of included) {
     const id = u._id;
-    const slipKind = kindOf.get(id) ?? "salary";
+    const plan = plans.get(id);
+    if (!plan) continue;
+    const { kind: slipKind, window } = plan;
     const stipend = slipKind === "stipend" ? stipendFor(u) : undefined;
-    if (stipend?.period === "one_time" && paidOneTime.has(id)) continue;
-
-    const window =
-      slipKind === "stipend"
-        ? employmentWindow(period, { joined: u.joiningDate, startDate: u.internship?.startDate, left: u.exit?.lastWorkingDay, endDate: u.internship?.endDate })
-        : employmentWindow(period, { joined: u.joiningDate, left: u.exit?.lastWorkingDay });
-    if (!window) continue;
+    if (stipend?.period === "one_time" && paidOneTime.has(id)) {
+      skipped.push({ userId: id, name: u.name, reason: "One-time stipend already paid" });
+      continue;
+    }
 
     const spans: LeaveSpanForCode[] = (leavesBy.get(id) ?? []).map((l) => ({
       start: l.startDate,

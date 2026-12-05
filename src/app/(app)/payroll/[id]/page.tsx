@@ -13,6 +13,7 @@ import { addMonths, fmtDate, fmtDateTime, monthRange, todayKey } from "@/lib/tim
 import { isObjectId } from "@/lib/validation";
 import { KIND_LABEL, periodLabel } from "@/lib/payroll/constants";
 import { payslipFlags, reimbursementTotal, type PayslipFlag } from "@/lib/payroll/calc";
+import { peopleLeftOut } from "@/lib/payroll/load";
 import { cn } from "@/lib/cn";
 import { Alert, PageBody, PageHeader, StatCard } from "@/components/ui/page";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -50,6 +51,8 @@ export default async function PayrollRunPage({ params, searchParams }: { params:
       .where(and(eq(PayrollRun.period, prevPeriod), eq(PayrollRun.kind, run.kind), ne(PayrollRun.status, "cancelled")))
       .limit(1),
   ]);
+  // Who a draft run leaves out, and why (a recalculation of a later stage no longer takes anyone in).
+  const leftOut = run.status === "draft" ? await peopleLeftOut(run, new Set(payslips.map((p) => p.user))) : [];
   const prevLop = prevRun?.lop ?? 0;
 
   const today = todayKey();
@@ -57,6 +60,7 @@ export default async function PayrollRunPage({ params, searchParams }: { params:
   const canApprove = can(user, "payroll.approve");
   const canPay = can(user, "payroll.pay");
   const superAdmin = user.isSuperAdmin;
+  const canStaff = can(user, "staff.view");
   const editable = run.status === "draft" && canPrepare;
   // The super admin can still correct unpaid payslips of a verified or approved run.
   const correctable = superAdmin && (run.status === "draft" || run.status === "verified" || run.status === "approved");
@@ -295,6 +299,27 @@ export default async function PayrollRunPage({ params, searchParams }: { params:
         </Card>
 
         <aside className="flex min-w-0 flex-col gap-4">
+          {leftOut.length > 0 && (
+            <Card>
+              <CardHeader title="Not in this run" subtitle={plural(leftOut.length, "person", "people")} />
+              <CardBody className="flex flex-col">
+                {leftOut.map((s) => (
+                  <div key={s.userId} className="border-t border-line-soft py-2.5 text-[13px] first:border-t-0 first:pt-0">
+                    {canStaff ? (
+                      <Link href={`/staff/${s.userId}`} className="font-semibold hover:underline">
+                        {s.name}
+                      </Link>
+                    ) : (
+                      <strong className="font-semibold">{s.name}</strong>
+                    )}
+                    <p className="pt-0.5 text-xs text-muted">{s.reason}</p>
+                  </div>
+                ))}
+                {editable && <p className="pt-2 text-xs text-muted">After fixing a staff record, recalculate the run to bring them in.</p>}
+              </CardBody>
+            </Card>
+          )}
+
           <Card>
             <CardHeader title="Exceptions to review" />
             <CardBody className="flex flex-col">
