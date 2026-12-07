@@ -22,13 +22,6 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
         period: PayrollRun.period,
         kind: PayrollRun.kind,
         status: PayrollRun.status,
-        workingDays: PayrollRun.workingDays,
-        preparedByName: PayrollRun.preparedByName,
-        createdAt: PayrollRun.createdAt,
-        verifiedByName: PayrollRun.verifiedByName,
-        verifiedAt: PayrollRun.verifiedAt,
-        approvedByName: PayrollRun.approvedByName,
-        approvedAt: PayrollRun.approvedAt,
       })
       .from(PayrollRun)
       .where(eq(PayrollRun._id, id))
