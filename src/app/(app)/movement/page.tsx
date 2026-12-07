@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { and, asc, desc, eq, gte, lt, lte, ne, type SQL } from "drizzle-orm";
-import { Download, LogOut, Plus } from "lucide-react";
+import { ArrowLeftRight, Bell, CircleAlert, Clock, Download, LogIn, LogOut, Plus, Timer } from "lucide-react";
 import { can, isStaff, requireUser, type CurrentUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { Client, Department, Movement, Project, User, type IMovement } from "@/lib/models";
@@ -215,13 +215,13 @@ async function RegisterView({ ctx, scope, sp }: { ctx: Ctx; scope: MovementScope
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <StatCard label="Outside now" value={openAll.length} sub="Live" tone={openAll.length ? "alert" : "default"} />
-        <StatCard label="Returned today" value={returnedToday.length} sub={`of ${todayAll.length} movements`} />
-        <StatCard label="Overdue" value={<span className={overdue.length ? "text-danger" : ""}>{overdue.length}</span>} sub="past expected return" />
-        <StatCard label="Missing In-Time" value={<span className={missing.length ? "text-intern" : ""}>{missing.length}</span>} sub={missing.length ? `oldest ${fmtDate(missing[0].date, "EEE d MMM")}` : "none open from earlier days"} />
-        <StatCard label="Pending approval" value={<span className={pendingTotal ? "text-warning" : ""}>{pendingTotal}</span>} sub={`${corrections} correction${corrections === 1 ? "" : "s"}`} />
-        <StatCard label="Time outside today" value={formatDuration(officialToday + personalToday)} sub={`official ${formatDuration(officialToday)} · personal ${formatDuration(personalToday)}`} />
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(220px,1fr))] sm:gap-4">
+        <StatCard icon={<ArrowLeftRight className="size-5" aria-hidden />} label="Outside now" value={openAll.length} sub="Live" tone={openAll.length ? "alert" : "default"} />
+        <StatCard icon={<LogIn className="size-5" aria-hidden />} label="Returned today" value={returnedToday.length} sub={`of ${todayAll.length} movements`} />
+        <StatCard icon={<Timer className="size-5" aria-hidden />} label="Overdue" value={<span className={overdue.length ? "text-danger" : ""}>{overdue.length}</span>} sub="past expected return" />
+        <StatCard icon={<CircleAlert className="size-5" aria-hidden />} label="Missing In-Time" value={<span className={missing.length ? "text-intern" : ""}>{missing.length}</span>} sub={missing.length ? `oldest ${fmtDate(missing[0].date, "EEE d MMM")}` : "none open from earlier days"} />
+        <StatCard icon={<Bell className="size-5" aria-hidden />} label="Pending approval" value={<span className={pendingTotal ? "text-warning" : ""}>{pendingTotal}</span>} sub={`${corrections} correction${corrections === 1 ? "" : "s"}`} />
+        <StatCard icon={<Clock className="size-5" aria-hidden />} label="Time outside today" value={formatDuration(officialToday + personalToday)} sub={`official ${formatDuration(officialToday)} · personal ${formatDuration(personalToday)}`} />
       </div>
 
       <Card>

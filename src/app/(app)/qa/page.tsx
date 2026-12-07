@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Plus } from "lucide-react";
+import { Bell, Bug, Plus, RotateCcw, TrendingUp } from "lucide-react";
 import { and, asc, count, desc, eq, gt, gte, isNotNull, or, sql, type SQL } from "drizzle-orm";
 import { can, requireUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
@@ -144,10 +144,10 @@ export default async function QaPage({ searchParams }: { searchParams: Promise<S
       />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Open issues" value={openCount} sub="Not yet verified" />
-        <StatCard label="Critical open" value={criticalCount} tone={criticalCount > 0 ? "alert" : "default"} sub="Need immediate attention" />
-        <StatCard label="Fixed this week" value={fixedThisWeek} sub={`Since ${fmtDate(currentWeek, "EEE d MMM")}`} />
-        <StatCard label="Reopen rate" value={`${reopenRate}%`} sub={`${reopened} of ${everFixed} fixed issues reopened`} />
+        <StatCard icon={<Bug className="size-5" aria-hidden />} label="Open issues" value={openCount} sub="Not yet verified" />
+        <StatCard icon={<Bell className="size-5" aria-hidden />} label="Critical open" value={criticalCount} tone={criticalCount > 0 ? "alert" : "default"} sub="Need immediate attention" />
+        <StatCard icon={<TrendingUp className="size-5" aria-hidden />} label="Fixed this week" value={fixedThisWeek} sub={`Since ${fmtDate(currentWeek, "EEE d MMM")}`} />
+        <StatCard icon={<RotateCcw className="size-5" aria-hidden />} label="Reopen rate" value={`${reopenRate}%`} sub={`${reopened} of ${everFixed} fixed issues reopened`} />
       </div>
 
       {isManager && (

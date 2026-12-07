@@ -158,7 +158,7 @@ export default async function PayrollRunPage({ params, searchParams }: { params:
           {run.history.find((h) => h.action === "cancelled")?.note ?? "This run was cancelled."} You can create a new run for this month.
         </Alert>
       ) : (
-        <ol className="m-0 flex list-none flex-wrap gap-3 rounded-[14px] border border-line bg-white p-4">
+        <ol className="m-0 flex list-none flex-wrap gap-3 rounded-card border border-line bg-white shadow-card p-4">
           {steps.map((s, i) => (
             <li key={s.title} className="flex min-w-[160px] flex-1 items-center gap-2.5">
               <span className={cn("flex size-[30px] shrink-0 items-center justify-center rounded-full text-[13px] font-bold", s.done ? "bg-success text-white" : i === currentStep ? "bg-brand-600 text-white" : "bg-track text-tone-gray")}>

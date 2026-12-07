@@ -36,7 +36,7 @@ export function PayslipView({ data, company, footer }: { data: PayslipPageData; 
   return (
     <div className="flex flex-wrap items-start gap-4">
       {list.length > 1 && (
-        <nav aria-label="Pay months" className="flex max-h-[28rem] w-full min-w-[180px] flex-col gap-0.5 overflow-y-auto rounded-[14px] border border-line bg-white p-2 sm:w-[200px] sm:flex-none xl:sticky xl:top-24">
+        <nav aria-label="Pay months" className="flex max-h-[28rem] w-full min-w-[180px] flex-col gap-0.5 overflow-y-auto rounded-card border border-line bg-white shadow-card p-2 sm:w-[200px] sm:flex-none xl:sticky xl:top-24">
           {list.map((m) => (
             <Link
               key={m.id}
@@ -54,7 +54,7 @@ export function PayslipView({ data, company, footer }: { data: PayslipPageData; 
         </nav>
       )}
 
-      <article className="flex min-w-0 flex-[999_1_520px] flex-col gap-5 rounded-[14px] border border-line bg-white p-5 shadow-popover sm:p-8">
+      <article className="flex min-w-0 flex-[999_1_520px] flex-col gap-5 rounded-card border border-line bg-white p-5 shadow-popover sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-5">
           <div className="flex items-center gap-3.5">
             {company.logo && (

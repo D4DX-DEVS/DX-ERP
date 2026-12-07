@@ -108,7 +108,7 @@ export default async function CorrectionsPage({ searchParams }: { searchParams: 
               const overdue = now.getTime() - c.createdAt.getTime() > 24 * 3_600_000;
               const id = c._id;
               return (
-                <article key={id} className="flex flex-col gap-3 rounded-[14px] border border-line bg-white p-4">
+                <article key={id} className="flex flex-col gap-3 rounded-card border border-line bg-white shadow-card p-4">
                   <div className="flex items-center gap-3">
                     <Avatar name={p?.name ?? "?"} src={p?.photo} size="md" />
                     <div className="min-w-0 flex-1">

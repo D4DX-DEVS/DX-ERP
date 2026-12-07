@@ -323,9 +323,9 @@ export function ChipFilters({
             aria-pressed={on}
             onClick={() => set({ [param]: o.value || null })}
             className={cn(
-              "flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs whitespace-nowrap transition-colors sm:h-8 sm:px-3 sm:text-[13px]",
+              "flex h-7 shrink-0 items-center gap-1.5 rounded-[10px] px-2.5 text-xs font-semibold whitespace-nowrap transition-colors sm:h-9 sm:px-4 sm:text-[13px]",
               nowrap && "max-sm:px-2",
-              on ? "bg-brand-600 font-semibold text-white" : "border border-line-strong bg-white font-medium text-ink-2 hover:bg-field",
+              on ? "bg-brand-500 text-white" : "bg-segment text-ink-2 hover:bg-line-strong hover:text-ink",
             )}
           >
             {o.label}

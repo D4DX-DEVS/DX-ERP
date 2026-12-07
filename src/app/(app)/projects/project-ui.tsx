@@ -118,7 +118,7 @@ export function ProjectBoard({ columns }: { columns: ProjectColumn[] }) {
     <div>
       <div className="grid grid-cols-1 items-start gap-2.5 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3 2xl:grid-cols-4">
         {columns.map((col) => (
-          <section key={col.status.key} aria-label={col.status.label} className="flex min-w-0 flex-col gap-2 rounded-[14px] bg-[#ebeef5] p-2.5 sm:gap-2.5 sm:p-3">
+          <section key={col.status.key} aria-label={col.status.label} className="flex min-w-0 flex-col gap-2 rounded-card bg-[#eaf0fb] p-2.5 sm:gap-2.5 sm:p-3">
             <div className="flex items-center gap-2 px-1 py-0.5">
               <span className={cn("size-2.5 rounded-full", TONE_CLASSES[col.status.tone].dot)} aria-hidden />
               <h2 className="font-sans text-sm font-semibold">{col.status.label}</h2>

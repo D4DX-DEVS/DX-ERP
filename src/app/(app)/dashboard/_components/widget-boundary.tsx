@@ -25,7 +25,7 @@ export class WidgetBoundary extends Component<{ title: string; children: ReactNo
   render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <div role="alert" className="flex h-full min-h-28 items-center gap-3 rounded-[14px] border border-line bg-white p-5 text-[13px] text-muted">
+      <div role="alert" className="flex h-full min-h-28 items-center gap-3 rounded-card border border-line bg-white shadow-card p-5 text-[13px] text-muted">
         <AlertTriangle className="size-5 shrink-0 text-warning" aria-hidden />
         <span>
           <strong className="font-semibold text-ink">{this.props.title}</strong> could not be loaded. Refresh the page to try again.

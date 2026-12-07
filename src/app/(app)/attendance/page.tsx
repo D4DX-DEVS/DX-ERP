@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { and, desc, eq, gte, isNotNull, isNull, lt } from "drizzle-orm";
-import { Plus } from "lucide-react";
+import { CalendarDays, CheckSquare, Clock, LogOut, Plus, TrendingUp, Wallet, CalendarClock } from "lucide-react";
 import { ActionButton } from "@/components/ui/actions";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -115,14 +115,14 @@ export default async function MyAttendancePage({ searchParams }: { searchParams:
 
       <TodayAttendanceCard userId={user.id} />
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
-        <StatCard label="Present" value={<>{dayNum(log.codes.present)}<span className="ml-1 text-sm font-medium text-muted">/ {stats.workingDays} days</span></>} />
-        <StatCard label="Average day" value={stats.workedDays ? formatDuration(stats.workMinutes / stats.workedDays) : "—"} sub={`${formatDuration(stats.workMinutes)} total`} />
-        <StatCard label="Late arrivals" value={stats.lateCount} />
-        <StatCard label="Half days" value={stats.halfDays} />
-        <StatCard label="Loss of pay" value={dayNum(log.codes.lop)} tone={log.codes.lop ? "alert" : "default"} />
-        <StatCard label="Leave taken" value={dayNum(log.codes.leave)} />
-        <StatCard label="Missing check-out" value={stats.missingCheckout} tone={stats.missingCheckout ? "alert" : "default"} />
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(220px,1fr))] sm:gap-4">
+        <StatCard icon={<CheckSquare className="size-5" aria-hidden />} label="Present" value={<>{dayNum(log.codes.present)}<span className="ml-1 text-sm font-medium text-muted">/ {stats.workingDays} days</span></>} />
+        <StatCard icon={<TrendingUp className="size-5" aria-hidden />} label="Average day" value={stats.workedDays ? formatDuration(stats.workMinutes / stats.workedDays) : "—"} sub={`${formatDuration(stats.workMinutes)} total`} />
+        <StatCard icon={<Clock className="size-5" aria-hidden />} label="Late arrivals" value={stats.lateCount} />
+        <StatCard icon={<CalendarClock className="size-5" aria-hidden />} label="Half days" value={stats.halfDays} />
+        <StatCard icon={<Wallet className="size-5" aria-hidden />} label="Loss of pay" value={dayNum(log.codes.lop)} tone={log.codes.lop ? "alert" : "default"} />
+        <StatCard icon={<CalendarDays className="size-5" aria-hidden />} label="Leave taken" value={dayNum(log.codes.leave)} />
+        <StatCard icon={<LogOut className="size-5" aria-hidden />} label="Missing check-out" value={stats.missingCheckout} tone={stats.missingCheckout ? "alert" : "default"} />
       </div>
 
       {missing.length > 0 && (

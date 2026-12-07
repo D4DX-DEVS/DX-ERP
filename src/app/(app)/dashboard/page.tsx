@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { CalendarPlus, FileBarChart } from "lucide-react";
+import { CalendarDays, CalendarPlus, FileBarChart } from "lucide-react";
 import { can, canAny, isInternLike, isStaff, requireUser, type CurrentUser } from "@/lib/auth/session";
 import { param, withParams, type SearchParams } from "@/lib/query";
 import { fmtLongDate, greeting } from "@/lib/time";
@@ -9,7 +9,7 @@ import { PageBody, PageHeader } from "@/components/ui/page";
 import { Segmented } from "@/components/ui/tabs";
 import { CurrentMovementCard } from "@/app/(app)/movement/current-movement-card";
 import { TodayCheckButton } from "@/app/(app)/attendance/check-in-button";
-import { TodayAttendanceCard } from "@/app/(app)/attendance/today-card";
+import { TodayAttendanceCard, WeekHoursCard, WeekTotalCard } from "@/app/(app)/attendance/today-card";
 import { isReportingManager } from "./_lib/queries";
 import { FinanceChartCard, MonthGlanceCard } from "./_components/org-finance";
 import { ApprovalsCard, HeadcountCard, OutsideCard, PresentCard } from "./_components/org-kpis";
@@ -29,42 +29,59 @@ type View = "personal" | "org";
 const APPROVAL_PERMISSIONS = ["leave.approve", "movement.approve", "attendance.approve", "expenses.approve", "timesheets.approve", "payroll.approve"] as const;
 
 /** Grids that fill the row with however many cards the viewer is allowed to see (literal classes so Tailwind finds them). */
-const FLUID_KPI = "grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))]";
-const FLUID_CARDS = "grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))]";
+const FLUID_KPI = "grid gap-4 sm:gap-5 [grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))]";
+const FLUID_CARDS = "grid gap-4 sm:gap-5 [grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))]";
+/** Two cards side by side that wrap to one column when the wider one would get narrower than its basis (design rows). */
+const PAIR = "flex flex-wrap items-stretch gap-4 sm:gap-5";
+
+/** Today + current movement, then this week's hours and total — the top of every staff dashboard. */
+function MyDayRows({ user }: { user: CurrentUser }) {
+  return (
+    <>
+      <div className={PAIR}>
+        <Widget title="Today's attendance" className="flex-[1.65_1_520px]" tall>
+          <TodayAttendanceCard userId={user.id} showWeek={false} />
+        </Widget>
+        <Widget title="Current movement" className="flex-[1_1_340px]">
+          <CurrentMovementCard userId={user.id} />
+        </Widget>
+      </div>
+      <div className={PAIR}>
+        <Widget title="This week" className="flex-[1.1_1_400px]" tall>
+          <WeekHoursCard userId={user.id} />
+        </Widget>
+        <Widget title="Week total" className="flex-[1_1_400px]" tall>
+          <WeekTotalCard userId={user.id} />
+        </Widget>
+      </div>
+    </>
+  );
+}
 
 function PersonalView({ user }: { user: CurrentUser }) {
   return (
     <>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Widget title="Today's attendance" tall>
-          <TodayAttendanceCard userId={user.id} />
-        </Widget>
-        <Widget title="Current movement">
-          <CurrentMovementCard userId={user.id} />
-        </Widget>
-      </div>
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Widget title="My tasks" className="lg:col-span-2" tall>
+      <MyDayRows user={user} />
+      <div className={PAIR}>
+        <Widget title="My tasks" className="flex-[1.1_1_400px]" tall>
           <MyTasksCard user={user} />
         </Widget>
-        <Widget title="Leave balance" tall>
+        <Widget title="Leave balance" className="flex-[1_1_400px]" tall>
           <LeaveCard user={user} />
         </Widget>
       </div>
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-4 sm:gap-5 xl:grid-cols-3">
         <Widget title="This week's timesheet" tall>
           <TimesheetWeekCard userId={user.id} />
         </Widget>
-        <Widget title="My movements" className="lg:col-span-2" tall>
+        <Widget title="My movements" tall>
           <MyMovementsCard userId={user.id} />
         </Widget>
-      </div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Widget title="Announcements">
-          <AnnouncementsCard user={user} />
-        </Widget>
-        <Widget title="Latest notifications">
+        <Widget title="Latest notifications" className="xl:row-span-2">
           <LatestNotificationsCard userId={user.id} />
+        </Widget>
+        <Widget title="Announcements" className="xl:col-span-2">
+          <AnnouncementsCard user={user} />
         </Widget>
       </div>
     </>
@@ -74,15 +91,8 @@ function PersonalView({ user }: { user: CurrentUser }) {
 function InternView({ user }: { user: CurrentUser }) {
   return (
     <>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Widget title="Today's attendance" tall>
-          <TodayAttendanceCard userId={user.id} />
-        </Widget>
-        <Widget title="Current movement">
-          <CurrentMovementCard userId={user.id} />
-        </Widget>
-      </div>
-      <div className="grid gap-4 lg:grid-cols-3">
+      <MyDayRows user={user} />
+      <div className="grid gap-4 sm:gap-5 lg:grid-cols-3">
         <Widget title="Internship progress" className="lg:col-span-2" tall>
           <InternshipCard userId={user.id} />
         </Widget>
@@ -90,7 +100,7 @@ function InternView({ user }: { user: CurrentUser }) {
           <MentorCard userId={user.id} />
         </Widget>
       </div>
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-4 sm:gap-5 lg:grid-cols-3">
         <Widget title="Attendance this month" tall>
           <InternAttendanceCard userId={user.id} />
         </Widget>
@@ -98,7 +108,7 @@ function InternView({ user }: { user: CurrentUser }) {
           <InternTasksCard user={user} />
         </Widget>
       </div>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 sm:gap-5 lg:grid-cols-2">
         <Widget title="Learning" tall>
           <LearningCard user={user} />
         </Widget>
@@ -106,7 +116,7 @@ function InternView({ user }: { user: CurrentUser }) {
           <FeedbackCard userId={user.id} />
         </Widget>
       </div>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 sm:gap-5 lg:grid-cols-2">
         <Widget title="Announcements">
           <AnnouncementsCard user={user} />
         </Widget>
@@ -164,7 +174,7 @@ function OrgView({ user, canApprove }: { user: CurrentUser; canApprove: boolean 
       )}
 
       {sees.finance && (
-        <div className="grid gap-4 lg:grid-cols-3">
+        <div className="grid gap-4 sm:gap-5 lg:grid-cols-3">
           <Widget title="Finance chart" className="lg:col-span-2" tall>
             <FinanceChartCard showBills={can(user, "bills.manage")} />
           </Widget>
@@ -175,7 +185,7 @@ function OrgView({ user, canApprove }: { user: CurrentUser; canApprove: boolean 
       )}
 
       {hasMovementRow && (
-        <div className="grid gap-4 lg:grid-cols-5">
+        <div className="grid gap-4 sm:gap-5 lg:grid-cols-5">
           {sees.movements && (
             <Widget title="Out of office now" className={canApprove ? "lg:col-span-3" : "lg:col-span-5"} tall>
               <OutOfOfficeCard showPersonal={can(user, "movement.view_personal")} />
@@ -241,9 +251,19 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   return (
     <PageBody>
       <PageHeader
-        overline={fmtLongDate()}
-        title={`${greeting()}, ${firstName}`}
-        description={subtitle}
+        overline={
+          <span className="flex items-center gap-2 font-semibold text-ink">
+            <CalendarDays className="size-4 text-brand-600" aria-hidden />
+            {fmtLongDate()}
+          </span>
+        }
+        title={
+          <>
+            {greeting()}, {firstName}{" "}
+            <span aria-hidden>👋</span>
+          </>
+        }
+        description={<span className="text-ink-2">{subtitle}</span>}
         actions={
           <>
             {staff && (

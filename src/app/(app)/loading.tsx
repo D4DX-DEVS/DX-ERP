@@ -5,10 +5,10 @@ export default function Loading() {
       <div className="h-8 w-64 animate-pulse rounded-lg bg-line" />
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {Array.from({ length: 4 }).map((_, i) => (
-          <div key={i} className="h-28 animate-pulse rounded-[14px] border border-line bg-white" />
+          <div key={i} className="h-28 animate-pulse rounded-card border border-line bg-white shadow-card" />
         ))}
       </div>
-      <div className="h-80 animate-pulse rounded-[14px] border border-line bg-white" />
+      <div className="h-80 animate-pulse rounded-card border border-line bg-white shadow-card" />
     </div>
   );
 }

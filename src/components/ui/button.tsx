@@ -7,8 +7,8 @@ export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "dang
 export type ButtonSize = "sm" | "md" | "lg" | "icon" | "icon-sm";
 
 const VARIANTS: Record<ButtonVariant, string> = {
-  primary: "bg-brand-600 text-white hover:bg-brand-700 active:bg-brand-800 shadow-sm",
-  secondary: "border border-line-strong bg-white text-ink hover:bg-field active:bg-line-soft",
+  primary: "bg-brand-gradient text-white shadow-brand hover:bg-brand-gradient-hover active:brightness-95",
+  secondary: "border border-line-strong bg-white text-ink hover:bg-brand-50 active:bg-brand-100",
   ghost: "text-ink-2 hover:bg-field hover:text-ink",
   danger: "bg-danger text-white hover:bg-[#9b1c1c]",
   "danger-outline": "border border-[#f3c2c2] bg-white text-danger hover:bg-danger-bg",
@@ -18,8 +18,8 @@ const VARIANTS: Record<ButtonVariant, string> = {
 
 const SIZES: Record<ButtonSize, string> = {
   sm: "h-8 px-3 text-[13px] rounded-lg gap-1.5",
-  md: "h-9 px-3 text-[13px] rounded-[10px] gap-1.5 sm:h-10 sm:px-4 sm:text-sm sm:gap-2",
-  lg: "h-11 px-4 text-sm rounded-xl gap-2 sm:h-12 sm:px-5 sm:text-[15px]",
+  md: "h-9 px-3 text-[13px] rounded-[10px] gap-1.5 sm:h-10 sm:px-4 sm:gap-2",
+  lg: "h-11 px-4 text-sm rounded-[10px] gap-2 sm:px-5",
   icon: "size-9 rounded-[10px] sm:size-10",
   "icon-sm": "h-8 w-8 rounded-lg",
 };

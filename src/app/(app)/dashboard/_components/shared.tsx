@@ -30,7 +30,7 @@ export function ListRow({ href, icon, title, meta, trailing, className }: { href
       {trailing}
     </>
   );
-  const cls = cn("flex items-center gap-3 border-t border-line-soft px-5 py-2.5", href && "hover:bg-[#fafbfe]", className);
+  const cls = cn("flex items-center gap-3 border-t border-line-soft px-4 py-3 sm:px-5", href && "hover:bg-[#f7f9ff]", className);
   return href ? (
     <Link href={href} className={cls}>
       {body}

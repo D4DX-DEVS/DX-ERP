@@ -13,13 +13,14 @@ import { UserRoundPen, X } from "lucide-react";
 export function ProfileReminder({ pct, missing, emergency }: { pct: number; missing: string[]; emergency: boolean }) {
   const pathname = usePathname();
   const [dismissed, setDismissed] = useState(false);
-  if (pathname === "/profile" || (dismissed && !emergency)) return null;
+  // The dashboard has its own "Complete your profile" banner; this strip stays there only for the mandatory emergency contact.
+  if (pathname === "/profile" || ((dismissed || pathname === "/dashboard") && !emergency)) return null;
   const shown = missing.slice(0, 3).join(", ");
   return (
     <div className="mx-auto w-full max-w-[1280px] px-4 pt-3 sm:px-6 lg:px-8">
       <div
         role="status"
-        className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-3 py-2.5 text-xs sm:px-4 sm:text-[13px] ${emergency ? "border-[#f3c2c2] bg-danger-bg text-danger" : "border-[#f5d9a8] bg-warning-bg text-[#8a5300]"}`}
+        className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-3 py-2.5 text-xs sm:px-4 sm:text-[13px] ${emergency ? "border-[#f3c2c2] bg-danger-bg text-danger" : "border-[#cddcf8] bg-linear-100 from-[#f1f6ff] to-[#e6efff] text-ink-2"}`}
       >
         <UserRoundPen className="size-[18px] shrink-0" aria-hidden />
         <span className="min-w-0 flex-1 basis-60">

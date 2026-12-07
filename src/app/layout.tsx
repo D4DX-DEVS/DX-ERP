@@ -1,17 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Montserrat } from "next/font/google";
+import { Inter } from "next/font/google";
 import { Toaster } from "sonner";
 import { PwaPrompt } from "@/components/pwa/pwa-prompt";
 import { ConfirmProvider } from "@/components/ui/confirm";
 import "./globals.css";
 
 const inter = Inter({ variable: "--font-inter", subsets: ["latin"], display: "swap" });
-const montserrat = Montserrat({
-  variable: "--font-montserrat",
-  subsets: ["latin"],
-  weight: ["500", "600", "700"],
-  display: "swap",
-});
 
 export const metadata: Metadata = {
   title: { default: "D4DX ERP", template: "%s · D4DX ERP" },
@@ -24,14 +18,14 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0A1450",
+  themeColor: "#07124F",
   width: "device-width",
   initialScale: 1,
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en-IN" className={`${inter.variable} ${montserrat.variable} h-full antialiased`}>
+    <html lang="en-IN" className={`${inter.variable} h-full antialiased`}>
       {/* suppressHydrationWarning: browser extensions (e.g. ColorZilla's cz-shortcut-listen) add attributes to <body> before hydration. */}
       <body className="min-h-full bg-ground text-ink" suppressHydrationWarning>
         <ConfirmProvider>

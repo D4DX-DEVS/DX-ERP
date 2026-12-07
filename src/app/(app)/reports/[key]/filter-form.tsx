@@ -10,7 +10,7 @@ import type { ResolvedFilter } from "@/lib/reports/filters";
  */
 export function FilterForm({ action, filters }: { action: string; filters: ResolvedFilter[] }) {
   return (
-    <Form action={action} className="flex flex-col gap-4 rounded-[14px] border border-line bg-white p-4 sm:p-5">
+    <Form action={action} className="flex flex-col gap-4 rounded-card border border-line bg-white shadow-card p-4 sm:p-5">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {filters.map(({ def, value, options }) => {
           const id = `filter-${def.key}`;

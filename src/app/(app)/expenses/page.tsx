@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { forbidden } from "next/navigation";
-import { Download, Plus } from "lucide-react";
+import { Bell, CheckSquare, Download, Folder, Plus, Wallet } from "lucide-react";
 import { and, asc, desc, eq, gte, isNotNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { can, isStaff, requireUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
@@ -223,11 +223,12 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
       {tabs.length > 1 && <LinkTabs items={tabs} />}
 
       {/* Phones: all four on one row, with short labels and compact amounts. */}
-      <div className="grid grid-cols-4 gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-4 gap-2 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
         {billsMonth ? (
           // Company bills count towards what was spent, beside the recorded claims.
           <StatCard
             compact
+            icon={<Wallet className="size-5" aria-hidden />}
             label={<ShortOnPhone short="Spent">Total spent · {period}</ShortOnPhone>}
             value={money(recorded.amount + billsMonth.amount)}
             sub={`${inrCompact(recorded.amount)} claims · ${inrCompact(billsMonth.amount)} bills`}
@@ -235,6 +236,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
         ) : (
           <StatCard
             compact
+            icon={<Wallet className="size-5" aria-hidden />}
             label={<ShortOnPhone short="Recorded">Recorded · {period}</ShortOnPhone>}
             value={money(recorded.amount)}
             sub={`${plural(recorded.count, "entry", "entries")} · ${scopeLabel.toLowerCase()}`}
@@ -242,17 +244,19 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
         )}
         <StatCard
           compact
+          icon={<Bell className="size-5" aria-hidden />}
           label={<ShortOnPhone short="Pending">Waiting for approval</ShortOnPhone>}
           value={<span className="text-warning">{money(waiting.amount)}</span>}
           sub={plural(waiting.count, "claim")}
         />
         <StatCard
           compact
+          icon={<CheckSquare className="size-5" aria-hidden />}
           label={<ShortOnPhone short="Reimburse">To reimburse</ShortOnPhone>}
           value={money(toReimburse.amount)}
           sub={`${plural(toReimburse.count, "approved claim")} · direct or with payroll`}
         />
-        <StatCard compact label={<ShortOnPhone short="Projects">Charged to projects</ShortOnPhone>} value={money(chargedTotal)} sub={`${plural(chargedByProject.size, "project")} · ${month ? fmtDate(month.from, "MMMM") : "all time"}${splitBills.length ? " · incl. bills" : ""}`} />
+        <StatCard compact icon={<Folder className="size-5" aria-hidden />} label={<ShortOnPhone short="Projects">Charged to projects</ShortOnPhone>} value={money(chargedTotal)} sub={`${plural(chargedByProject.size, "project")} · ${month ? fmtDate(month.from, "MMMM") : "all time"}${splitBills.length ? " · incl. bills" : ""}`} />
       </div>
 
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">

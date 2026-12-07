@@ -1,13 +1,25 @@
 import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
+import { ArrowRight } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 export function Card({ className, ...props }: ComponentProps<"section">) {
-  return <section className={cn("min-w-0 rounded-[14px] border border-line bg-white", className)} {...props} />;
+  return <section className={cn("min-w-0 rounded-card border border-line bg-white shadow-card", className)} {...props} />;
+}
+
+/** "History →" style link used in card headers. */
+export function CardLink({ href, children, className }: { href: string; children: ReactNode; className?: string }) {
+  return (
+    <Link href={href} className={cn("inline-flex shrink-0 items-center gap-1.5 text-[13px] font-semibold text-brand-600 hover:underline", className)}>
+      {children}
+      <ArrowRight className="size-3.5" aria-hidden />
+    </Link>
+  );
 }
 
 export function CardHeader({
   title,
+  icon,
   subtitle,
   action,
   href,
@@ -15,6 +27,8 @@ export function CardHeader({
   className,
 }: {
   title: ReactNode;
+  /** Leading icon (blue), as on the dashboard cards. */
+  icon?: ReactNode;
   subtitle?: ReactNode;
   action?: ReactNode;
   href?: string;
@@ -22,18 +36,21 @@ export function CardHeader({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-wrap items-start justify-between gap-2 px-4 pt-3 pb-2 sm:gap-3 sm:px-5 sm:pt-4 sm:pb-3", className)}>
+    <div className={cn("flex flex-wrap items-start justify-between gap-2 px-4 pt-3.5 pb-2 sm:gap-3 sm:px-5 sm:pt-5 sm:pb-3", className)}>
       <div className="min-w-0">
-        <h2 className="font-display text-[15px] font-semibold text-ink sm:text-[17px]">{title}</h2>
-        {subtitle && <div className="mt-0.5 text-xs text-muted sm:text-[13px]">{subtitle}</div>}
+        <h2 className={cn("font-display text-[15px] font-semibold text-ink sm:text-[17px]", icon && "flex items-center gap-2.5")}>
+          {icon && (
+            <span className="flex shrink-0 text-brand-600 [&_svg]:size-5 sm:[&_svg]:size-[22px]" aria-hidden>
+              {icon}
+            </span>
+          )}
+          {title}
+        </h2>
+        {subtitle && <div className={cn("mt-0.5 text-xs text-muted sm:text-[13px]", icon && "pl-[30px] sm:pl-8")}>{subtitle}</div>}
       </div>
       <div className="flex items-center gap-2">
         {action}
-        {href && (
-          <Link href={href} className="text-[13px] font-semibold text-brand-600 hover:text-brand-800">
-            {hrefLabel ?? "View all"} →
-          </Link>
-        )}
+        {href && <CardLink href={href}>{hrefLabel ?? "View all"}</CardLink>}
       </div>
     </div>
   );

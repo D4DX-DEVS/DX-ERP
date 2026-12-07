@@ -49,7 +49,7 @@ export function TableWrap({
         {css}
       </style>
       {/* `truncate` text wraps here: nowrap would fix the column at the text's full width and push the last columns out of view. */}
-      <table className="w-full border-collapse text-xs sm:text-[13px] [&_.truncate]:whitespace-normal">{children}</table>
+      <table className="w-full border-collapse text-xs sm:text-[13px] xl:text-sm [&_.truncate]:whitespace-normal">{children}</table>
     </div>
   );
 }
@@ -64,7 +64,7 @@ function hash(text: string): string {
 export function THead({ children }: { children: ReactNode }) {
   return (
     <thead>
-      <tr className="bg-field text-left text-muted">{children}</tr>
+      <tr className="border-b border-line text-left text-muted">{children}</tr>
     </thead>
   );
 }
@@ -74,7 +74,7 @@ export function Th({ className, children, align = "left", ...props }: ComponentP
     <th
       scope="col"
       className={cn(
-        "px-2.5 py-2 text-[11px] font-semibold first:pl-4 last:pr-4 sm:px-3 sm:py-2.5 sm:text-xs sm:first:pl-5 sm:last:pr-5 xl:whitespace-nowrap",
+        "px-2.5 py-2 text-[10px] font-semibold tracking-[0.06em] uppercase first:pl-4 last:pr-4 sm:px-3 sm:py-2.5 sm:text-[11px] sm:first:pl-5 sm:last:pr-5 xl:whitespace-nowrap",
         align === "right" && "text-right",
         align === "center" && "text-center",
         className,
@@ -88,14 +88,14 @@ export function Th({ className, children, align = "left", ...props }: ComponentP
 
 /** `href` makes the whole row open that page (see `RowLinks`); links, buttons and controls inside keep their own action. */
 export function Tr({ className, href, ...props }: ComponentProps<"tr"> & { href?: string }) {
-  return <tr data-href={href} className={cn("border-t border-line-soft align-middle hover:bg-[#fafbfe]", href && "cursor-pointer", className)} {...props} />;
+  return <tr data-href={href} className={cn("border-t border-line-soft align-middle first:border-t-0 hover:bg-[#f7f9ff]", href && "cursor-pointer", className)} {...props} />;
 }
 
 export function Td({ className, align = "left", ...props }: ComponentProps<"td"> & { align?: "left" | "right" | "center" }) {
   return (
     <td
       className={cn(
-        "px-2.5 py-2 break-words text-ink first:pl-4 last:pr-4 sm:px-3 sm:py-3 sm:first:pl-5 sm:last:pr-5",
+        "px-2.5 py-2 break-words text-ink first:pl-4 last:pr-4 sm:px-3 sm:py-3 sm:first:pl-5 sm:last:pr-5 xl:py-3.5",
         align === "right" && "text-right tabular",
         align === "center" && "text-center",
         className,

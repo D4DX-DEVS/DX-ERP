@@ -346,7 +346,7 @@ export default async function LeaveApprovalsPage({ searchParams }: { searchParam
         {claims.map((c) => {
           const p = claimPerson.get(c.user);
           return (
-            <article key={c._id} className="flex min-w-0 flex-col gap-3 rounded-[14px] border border-line bg-white p-4 sm:p-[18px]">
+            <article key={c._id} className="flex min-w-0 flex-col gap-3 rounded-card border border-line bg-white shadow-card p-4 sm:p-[18px]">
               <div className="flex items-center gap-3">
                 <Avatar name={p?.name ?? "?"} src={p?.photo ?? undefined} size="md" />
                 <div className="min-w-0 flex-1">
@@ -483,7 +483,7 @@ export default async function LeaveApprovalsPage({ searchParams }: { searchParam
               .slice(0, 3);
             const afterText = !balance ? "—" : balance.unlimited ? "Unpaid · no limit" : `${balance.available} ${(typeName.get(r.leaveType) ?? r.leaveTypeName ?? "").toLowerCase()}`;
             return (
-              <article key={id} className="flex min-w-0 flex-col gap-3 rounded-[14px] border border-line bg-white p-4 sm:p-[18px]">
+              <article key={id} className="flex min-w-0 flex-col gap-3 rounded-card border border-line bg-white shadow-card p-4 sm:p-[18px]">
                 <div className="flex items-center gap-3">
                   <Avatar name={p?.name ?? "?"} src={p?.photo ?? undefined} size="md" />
                   <div className="min-w-0 flex-1">

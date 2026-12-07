@@ -288,7 +288,7 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
               const weighted = (value * c.probability) / 100;
               const shown = c.leads.slice(0, BOARD_CARD_LIMIT);
               return (
-                <section key={c.key} aria-label={c.label} className="flex min-w-0 flex-col gap-2 rounded-[14px] bg-[#EBEEF5] p-2.5">
+                <section key={c.key} aria-label={c.label} className="flex min-w-0 flex-col gap-2 rounded-card bg-[#eaf0fb] p-2.5">
                   <header className="px-1.5 py-1">
                     <div className="flex items-center justify-between gap-2">
                       <h2 className="flex min-w-0 items-center gap-2 font-sans text-[13px] font-semibold text-ink">

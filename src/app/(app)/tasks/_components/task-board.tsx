@@ -147,7 +147,7 @@ export function TaskBoard({ columns, statuses, showProject = true }: { columns: 
                 }}
                 onDrop={(e) => onDrop(e, col.status)}
                 className={cn(
-                  "flex min-w-0 flex-col gap-2 rounded-[14px] bg-[#ebeef5] p-2.5 transition-[background-color,opacity] sm:min-h-24 sm:gap-2.5 sm:p-3 xl:flex-1 xl:basis-0 xl:gap-2 xl:p-2",
+                  "flex min-w-0 flex-col gap-2 rounded-card bg-[#eaf0fb] p-2.5 transition-[background-color,opacity] sm:min-h-24 sm:gap-2.5 sm:p-3 xl:flex-1 xl:basis-0 xl:gap-2 xl:p-2",
                   isOver && "bg-brand-50",
                   drag && !droppable && drag.from !== key && "opacity-50",
                 )}

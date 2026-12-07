@@ -1,6 +1,8 @@
+import { cache } from "react";
 import Link from "next/link";
 import { and, eq, gte, lte, ne } from "drizzle-orm";
-import { Card } from "@/components/ui/card";
+import { ArrowLeftRight, BarChart3, Building2, CalendarDays } from "lucide-react";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
 import { Progress } from "@/components/ui/page";
 import type { Tone } from "@/lib/config-defaults";
@@ -22,10 +24,10 @@ function minutesToHm(total: number): string {
 }
 
 /**
- * Dashboard "Today" card (FRS §4.2, §7.1): status, check-in / check-out, worked so far, progress against the
- * daily target, the check-in / break / check-out buttons, and a compact "This week" bar list.
+ * Today's attendance and this week's hours for one person. Cached per request, so the Today card and the dashboard's
+ * week cards share one set of queries.
  */
-export async function TodayAttendanceCard({ userId }: { userId: string }) {
+const loadAttendanceDay = cache(async (userId: string) => {
   const company = await getSettings();
   const now = currentTime();
   const today = todayKey();
@@ -108,11 +110,61 @@ export async function TodayAttendanceCard({ userId }: { userId: string }) {
     });
   const scale = Math.max(a.fullDayMinutes, ...week.map((w) => w.total ?? 0), 1);
 
+  return { a, att, state, note, holiday, cls, openMovement, worked, running, now, primary, presence, pct, graceEnd, expectedOut, week, scale };
+});
+
+type AttendanceDay = Awaited<ReturnType<typeof loadAttendanceDay>>;
+
+/** Office hours (blue) and official movement time (light blue) per working day of this week. */
+function WeekBars({ week, scale }: Pick<AttendanceDay, "week" | "scale">) {
   return (
-    <Card className="flex flex-wrap gap-6 p-5 sm:p-[22px] lg:gap-7">
+    <>
+      {week.map((d) => (
+        <div key={d.date} className="flex items-center gap-3 text-xs sm:gap-3.5 sm:text-[13px]">
+          <span className={d.isToday ? "w-8 font-bold text-brand-600" : "w-8 font-medium text-ink-2"} title={fmtDate(d.date)}>
+            {fmtDate(d.date, "EEE")}
+          </span>
+          <span className="flex h-[9px] min-w-0 flex-1 overflow-hidden rounded-full bg-track" role="img" aria-label={d.total ? `${formatDuration(d.total)} worked` : "No hours"}>
+            {d.total ? (
+              <>
+                <span className="h-full rounded-full bg-linear-to-r from-[#2f6bff] to-[#1747c8]" style={{ width: `${((d.total - d.official) / scale) * 100}%` }} />
+                {d.official > 0 && <span className="h-full bg-[#c9d8fb]" style={{ width: `${(d.official / scale) * 100}%` }} />}
+              </>
+            ) : null}
+          </span>
+          <span className="w-[62px] text-right text-ink-2 tabular">{d.total ? formatDuration(d.total) : d.future ? "" : "—"}</span>
+        </div>
+      ))}
+      <div className="mt-0.5 flex flex-wrap gap-x-5 gap-y-1 text-xs text-ink-2">
+        <span className="flex items-center gap-1.5">
+          <span className="size-[9px] rounded-full bg-brand-500" />
+          In office
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="size-[9px] rounded-full bg-[#c9d8fb]" />
+          Official movement
+        </span>
+      </div>
+    </>
+  );
+}
+
+/**
+ * "Today" card (FRS §4.2, §7.1): status, check-in / check-out, worked so far, progress against the daily target and
+ * the check-in / break / check-out buttons. With `showWeek` (Attendance page) it also lists this week's hours; the
+ * dashboard shows those in `WeekHoursCard` instead.
+ */
+export async function TodayAttendanceCard({ userId, showWeek = true }: { userId: string; showWeek?: boolean }) {
+  const { a, att, state, note, holiday, cls, openMovement, worked, running, now, primary, presence, pct, graceEnd, expectedOut, week, scale } = await loadAttendanceDay(userId);
+
+  return (
+    <Card className="flex h-full flex-wrap gap-6 p-4 sm:p-5 lg:gap-7">
       <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2.5">
-          <h2 className="font-display text-[17px] font-semibold text-ink">Today</h2>
+          <h2 className="flex items-center gap-2.5 font-display text-[17px] font-semibold text-ink sm:text-lg">
+            <CalendarDays className="size-5 text-brand-600 sm:size-[22px]" strokeWidth={1.8} aria-hidden />
+            Today
+          </h2>
           <Chip tone={primary.tone}>{primary.label}</Chip>
           {presence && (
             <Chip tone={presence.tone} dot={false}>
@@ -126,27 +178,27 @@ export async function TodayAttendanceCard({ userId }: { userId: string }) {
           )}
         </div>
 
-        <div className="flex flex-wrap gap-x-8 gap-y-3">
+        <div className="flex flex-wrap gap-x-8 gap-y-3 sm:gap-x-11">
           <div>
-            <div className="text-xs text-muted">Check-in</div>
-            <div className="font-display text-2xl font-semibold tabular">{att?.checkIn ? fmtTime(att.checkIn) : <span className="text-subtle">—</span>}</div>
+            <div className="text-xs text-ink-2 sm:text-[13px]">Check-in</div>
+            <div className="font-display text-2xl font-bold tabular sm:text-[28px]">{att?.checkIn ? fmtTime(att.checkIn) : <span className="text-subtle">—</span>}</div>
           </div>
           <div>
-            <div className="text-xs text-muted">Check-out</div>
-            <div className="font-display text-2xl font-semibold tabular">{att?.checkOut ? fmtTime(att.checkOut) : <span className="text-subtle">—</span>}</div>
+            <div className="text-xs text-ink-2 sm:text-[13px]">Check-out</div>
+            <div className="font-display text-2xl font-bold tabular sm:text-[28px]">{att?.checkOut ? fmtTime(att.checkOut) : <span className="text-subtle">—</span>}</div>
           </div>
           <div>
-            <div className="text-xs text-muted">{att?.checkOut ? "Worked" : "Worked so far"}</div>
-            <div className="font-display text-2xl font-semibold tabular">
+            <div className="text-xs text-ink-2 sm:text-[13px]">{att?.checkOut ? "Worked" : "Worked so far"}</div>
+            <div className="font-display text-2xl font-bold tabular sm:text-[28px]">
               {att?.checkIn ? <LiveDuration baseMinutes={worked} renderedAt={now.getTime()} running={running} /> : <span className="text-subtle">—</span>}
             </div>
           </div>
         </div>
 
         {att?.checkIn && (
-          <div className="flex flex-col gap-1.5">
-            <Progress value={pct} tone={pct >= 100 ? "green" : "brand"} />
-            <div className="flex flex-wrap justify-between gap-x-3 text-xs text-muted">
+          <div className="flex flex-col gap-2">
+            <Progress value={pct} tone="green" className="h-3" />
+            <div className="flex flex-wrap justify-between gap-x-3 text-xs text-ink-2">
               <span>{fmtTime(att.checkIn)} in</span>
               <span>
                 Target {formatDuration(a.fullDayMinutes)} · grace until {graceEnd}
@@ -156,44 +208,85 @@ export async function TodayAttendanceCard({ userId }: { userId: string }) {
           </div>
         )}
 
-        {state !== "can_check_in" && <TodayActions state={state} openMovementId={openMovement?._id} unavailableNote={note} qr={a.qrCheckIn} />}
+        {state !== "can_check_in" && <TodayActions state={state} openMovementId={openMovement?._id} unavailableNote={note} qr={a.qrCheckIn} wide={!showWeek} />}
         {state === "can_check_in" && (holiday || cls.key === "weekend") && <p className="text-xs text-muted">Today is a {holiday ? "holiday" : "weekend"}. Check in only if you are working.</p>}
       </div>
 
-      <div className="flex min-w-0 flex-[1_1_260px] flex-col gap-2.5 md:border-l md:border-line-soft md:pl-6">
-        <div className="flex items-center justify-between">
-          <div className="text-[13px] font-semibold text-ink-2">This week</div>
-          <Link href="/attendance#month" className="text-xs font-semibold text-brand-600 hover:text-brand-800">
-            Month view →
-          </Link>
-        </div>
-        {week.map((d) => (
-          <div key={d.date} className="flex items-center gap-2.5 text-xs">
-            <span className={d.isToday ? "w-8 font-bold text-brand-600" : "w-8 font-semibold text-ink-2"} title={fmtDate(d.date)}>
-              {fmtDate(d.date, "EEE")}
-            </span>
-            <span className="flex h-3 min-w-0 flex-1 gap-0.5 overflow-hidden rounded bg-ground" role="img" aria-label={d.total ? `${formatDuration(d.total)} worked` : "No hours"}>
-              {d.total ? (
-                <>
-                  <span className="h-full bg-chart-1" style={{ width: `${((d.total - d.official) / scale) * 100}%` }} />
-                  {d.official > 0 && <span className="h-full bg-chart-2" style={{ width: `${(d.official / scale) * 100}%` }} />}
-                </>
-              ) : null}
-            </span>
-            <span className="w-14 text-right text-ink-2 tabular">{d.total ? formatDuration(d.total) : d.future ? "" : "—"}</span>
+      {showWeek && (
+        <div className="flex min-w-0 flex-[1_1_260px] flex-col gap-2.5 md:border-l md:border-line-soft md:pl-6">
+          <div className="flex items-center justify-between">
+            <div className="text-[13px] font-semibold text-ink-2">This week</div>
+            <Link href="/attendance#month" className="text-xs font-semibold text-brand-600 hover:underline">
+              Month view →
+            </Link>
           </div>
-        ))}
-        <div className="mt-0.5 flex flex-wrap gap-x-3.5 gap-y-1 text-[11px] text-muted">
-          <span className="flex items-center gap-1.5">
-            <span className="size-2 rounded-sm bg-chart-1" />
-            In office
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="size-2 rounded-sm bg-chart-2" />
-            Official movement
-          </span>
+          <WeekBars week={week} scale={scale} />
         </div>
-      </div>
+      )}
+    </Card>
+  );
+}
+
+/** Dashboard: this week's hours per working day. */
+export async function WeekHoursCard({ userId }: { userId: string }) {
+  const { week, scale } = await loadAttendanceDay(userId);
+  return (
+    <Card className="h-full">
+      <CardHeader title="This week" icon={<CalendarDays />} href="/attendance#month" hrefLabel="Month view" />
+      <CardBody className="flex flex-col gap-2.5">
+        <WeekBars week={week} scale={scale} />
+      </CardBody>
+    </Card>
+  );
+}
+
+const RING = 2 * Math.PI * 72;
+
+/** Dashboard: this week's total hours as a ring (office share of the total), with office, official movement and target. */
+export async function WeekTotalCard({ userId }: { userId: string }) {
+  const { a, week } = await loadAttendanceDay(userId);
+  const total = week.reduce((s, d) => s + (d.total ?? 0), 0);
+  const official = week.reduce((s, d) => s + d.official, 0);
+  const office = total - official;
+  const target = a.fullDayMinutes * week.length;
+  const share = total > 0 ? office / total : 0;
+  const rows = [
+    { icon: Building2, label: "In office", value: office },
+    { icon: ArrowLeftRight, label: "Official movement", value: official },
+    { icon: CalendarDays, label: `Target (${formatDuration(a.fullDayMinutes)} × ${week.length} days)`, value: target },
+  ];
+  return (
+    <Card className="h-full">
+      <CardHeader title="Week total" icon={<BarChart3 />} />
+      <CardBody className="flex flex-wrap items-center gap-6 sm:gap-[26px]">
+        <div className="relative mx-auto size-[150px] shrink-0 sm:mx-0 sm:size-[176px]">
+          <svg viewBox="0 0 176 176" className="size-full -rotate-90" aria-hidden>
+            <defs>
+              <linearGradient id="week-total-ring" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stopColor="#4a8dff" />
+                <stop offset="1" stopColor="#1747c8" />
+              </linearGradient>
+            </defs>
+            <circle cx="88" cy="88" r="72" fill="none" stroke="#dfe8fb" strokeWidth="18" />
+            {share > 0 && (
+              <circle cx="88" cy="88" r="72" fill="none" stroke="url(#week-total-ring)" strokeWidth="18" strokeLinecap="round" strokeDasharray={`${share * RING} ${RING}`} />
+            )}
+          </svg>
+          <div className="absolute inset-0 flex flex-col items-center justify-center">
+            <b className="font-display text-xl font-bold tabular sm:text-2xl">{total > 0 ? formatDuration(total) : "0h"}</b>
+            <span className="text-[13px] text-ink-2 sm:text-sm">Total</span>
+          </div>
+        </div>
+        <dl className="min-w-0 flex-[1_1_220px] sm:border-l sm:border-line sm:pl-[22px]">
+          {rows.map((r, i) => (
+            <div key={r.label} className={`flex items-center gap-3 py-[11px] text-[13px] sm:text-sm ${i < rows.length - 1 ? "border-b border-line-soft" : ""}`}>
+              <r.icon className="size-5 shrink-0 text-brand-600" strokeWidth={1.8} aria-hidden />
+              <dt className="min-w-0 flex-1">{r.label}</dt>
+              <dd className="font-semibold tabular">{formatDuration(r.value)}</dd>
+            </div>
+          ))}
+        </dl>
+      </CardBody>
     </Card>
   );
 }

@@ -38,10 +38,10 @@ export function LinkTabs({ items, className }: { items: { href: string; label: R
   );
 }
 
-/** Segmented control (design: List / Board / Timeline). */
+/** Segmented control (design: "My day / Organisation" pills — blue when active). */
 export function Segmented({ items, className }: { items: { href: string; label: ReactNode; active?: boolean }[]; className?: string }) {
   return (
-    <div role="group" className={cn("inline-flex max-w-full flex-wrap rounded-[10px] bg-segment p-[3px]", className)}>
+    <div role="group" className={cn("inline-flex max-w-full flex-wrap gap-1.5 sm:gap-2", className)}>
       {items.map((item) => (
         <Link
           key={item.href}
@@ -49,8 +49,8 @@ export function Segmented({ items, className }: { items: { href: string; label: 
           scroll={false}
           aria-current={item.active ? "true" : undefined}
           className={cn(
-            "flex h-8 items-center rounded-lg px-2.5 text-xs whitespace-nowrap sm:h-[34px] sm:px-3 sm:text-[13px]",
-            item.active ? "bg-white font-semibold text-ink shadow-segment" : "font-medium text-ink-2 hover:text-ink",
+            "flex h-8 items-center rounded-[10px] px-3 text-xs font-semibold whitespace-nowrap transition-colors sm:h-9 sm:px-[18px] sm:text-sm",
+            item.active ? "bg-brand-500 text-white" : "bg-segment text-ink-2 hover:bg-line-strong hover:text-ink",
           )}
         >
           {item.label}

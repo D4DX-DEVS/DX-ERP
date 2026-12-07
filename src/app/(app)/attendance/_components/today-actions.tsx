@@ -1,6 +1,7 @@
 "use client";
 
 import { Coffee, LogIn, LogOut, MoveUpRight } from "lucide-react";
+import { cn } from "@/lib/cn";
 import { ActionButton } from "@/components/ui/actions";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { checkIn, checkOut, endBreak, startBreak } from "../actions";
@@ -14,6 +15,7 @@ export function TodayActions({
   openMovementId,
   unavailableNote,
   qr = false,
+  wide = false,
 }: {
   state: TodayState;
   /** Id of the person's open movement (status "out"), if any. */
@@ -21,6 +23,8 @@ export function TodayActions({
   unavailableNote?: string;
   /** Check-in / check-out by scanning the office QR screen (Settings → Attendance). */
   qr?: boolean;
+  /** Dashboard: tall buttons that share the row (movement first and widest). */
+  wide?: boolean;
 }) {
   if (state === "unavailable") return unavailableNote ? <p className="text-[13px] text-muted">{unavailableNote}</p> : null;
   if (state === "done") return <p className="text-[13px] text-muted">You&apos;re checked out for today. Use a correction request if a time is wrong.</p>;
@@ -29,7 +33,7 @@ export function TodayActions({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap gap-2.5">
+      <div className={cn("flex flex-wrap gap-2.5", wide && "gap-3 [&>*]:h-11 [&>*]:flex-[1_1_140px] [&>*:first-child]:flex-[1.3_1_190px]")}>
         {openMovementId ? (
           <ButtonLink href={`/movement/${openMovementId}`} icon={<MoveUpRight className="size-4" />}>
             Record return

@@ -4,7 +4,7 @@ import { WidgetBoundary } from "./widget-boundary";
 
 function Skeleton({ className }: { className?: string }) {
   return (
-    <div className={cn("flex h-full min-h-32 flex-col gap-3 rounded-[14px] border border-line bg-white p-5", className)} aria-busy="true" aria-label="Loading">
+    <div className={cn("flex h-full min-h-32 flex-col gap-3 rounded-card border border-line bg-white shadow-card p-5", className)} aria-busy="true" aria-label="Loading">
       <div className="h-3 w-1/3 animate-pulse rounded bg-track" />
       <div className="h-7 w-1/2 animate-pulse rounded bg-track" />
       <div className="mt-auto h-3 w-2/3 animate-pulse rounded bg-track" />

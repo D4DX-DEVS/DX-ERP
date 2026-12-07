@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { and, desc, eq } from "drizzle-orm";
-import { LogOut } from "lucide-react";
+import { ArrowLeftRight, LogOut } from "lucide-react";
 import { db } from "@/lib/db";
 import { Movement } from "@/lib/models";
 import { getSettings } from "@/lib/settings";
@@ -28,8 +28,8 @@ export async function CurrentMovementCard({ userId }: { userId: string }) {
   if (open && open.outTime) {
     const status = displayStatus(open, settings, todayKey());
     return (
-      <Card className="border-[#fcd3bd]">
-        <CardHeader title="Current movement" action={<StatusChip domain="movement" value={status} />} />
+      <Card className="h-full border-[#fcd3bd]">
+        <CardHeader title="Current movement" icon={<ArrowLeftRight />} action={<StatusChip domain="movement" value={status} />} />
         <CardBody className="flex flex-col gap-3">
           <div className="text-[13px] text-ink-2">
             <span className="font-semibold text-ink">{open.categoryLabel}</span> · {open.purpose}
@@ -52,23 +52,23 @@ export async function CurrentMovementCard({ userId }: { userId: string }) {
   const official = todays.filter((m) => m.official).reduce((s, m) => s + (m.durationMinutes ?? 0), 0);
   const personal = todays.filter((m) => !m.official).reduce((s, m) => s + (m.durationMinutes ?? 0), 0);
   return (
-    <Card>
-      <CardHeader title="Movement" href="/movement?tab=mine" hrefLabel="History" />
-      <CardBody className="flex flex-col gap-3">
-        <div className="flex items-center gap-3">
-          <span className="flex size-10 items-center justify-center rounded-xl bg-success-bg text-success">
-            <LogOut className="size-5 rotate-180" />
+    <Card className="h-full">
+      <CardHeader title="Movement" icon={<ArrowLeftRight />} href="/movement?tab=mine" hrefLabel="History" />
+      <CardBody className="flex flex-col gap-4">
+        <div className="flex items-center gap-3.5">
+          <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-success-bg text-success">
+            <LogOut className="size-6" strokeWidth={1.8} />
           </span>
           <div className="text-[13px]">
-            <div className="font-semibold text-ink">In the office</div>
-            <div className="text-muted">
+            <div className="text-base font-bold text-ink">In the office</div>
+            <div className="mt-0.5 text-muted">
               {todays.length === 0
                 ? "No movements today"
                 : `${todays.length} movement${todays.length === 1 ? "" : "s"} today · official ${formatDuration(official)} · personal ${formatDuration(personal)}`}
             </div>
           </div>
         </div>
-        <Link href="/movement/new" className={buttonClass("secondary", "md", "self-start")}>
+        <Link href="/movement/new" className={buttonClass("secondary", "md", "self-start sm:h-11 sm:min-w-[210px]")}>
           <LogOut className="size-4" />
           Record movement out
         </Link>

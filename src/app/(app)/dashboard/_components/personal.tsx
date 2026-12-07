@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Bell, Megaphone, Pin } from "lucide-react";
+import { ArrowLeftRight, Bell, CalendarDays, CheckSquare, CirclePlus, Clock, Megaphone, Pin, Sun } from "lucide-react";
 import { and, asc, desc, eq, ne } from "drizzle-orm";
 import type { CurrentUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
@@ -12,7 +12,7 @@ import { statusLabel } from "@/lib/status";
 import { addDays, fmtDate, fmtTime, formatDuration, timeAgo, weekStart } from "@/lib/time";
 import { formatHours } from "@/lib/time";
 import { cn } from "@/lib/cn";
-import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Card, CardBody, CardHeader, CardLink } from "@/components/ui/card";
 import { Chip, OptionChip, StatusChip } from "@/components/ui/chip";
 import { EmptyState, Progress } from "@/components/ui/page";
 import { safeLink } from "@/app/(app)/notifications/meta";
@@ -47,7 +47,7 @@ export async function MyMovementsCard({ userId }: { userId: string }) {
     .limit(5);
   return (
     <Card className="h-full">
-      <CardHeader title="My movements" href="/movement?tab=mine" hrefLabel="History" />
+      <CardHeader title="My movements" icon={<ArrowLeftRight />} href="/movement?tab=mine" hrefLabel="History" />
       {rows.length === 0 ? (
         <EmptyState title="No movements yet" description="Record an Out-Time whenever you leave the office during working hours." className="py-8" />
       ) : (
@@ -88,6 +88,14 @@ export async function MyMovementsCard({ userId }: { userId: string }) {
   );
 }
 
+/** Tile icon for a leave type (design: calendar, sick = plus, optional holiday = sun). */
+function leaveIcon(name: string) {
+  const n = name.toLowerCase();
+  if (n.includes("sick") || n.includes("medical")) return CirclePlus;
+  if (n.includes("optional") || n.includes("holiday")) return Sun;
+  return CalendarDays;
+}
+
 /** Leave balances for the current leave year plus requests still waiting for a decision. */
 export async function LeaveCard({ user }: { user: CurrentUser }) {
   const settings = await getSettings();
@@ -113,22 +121,28 @@ export async function LeaveCard({ user }: { user: CurrentUser }) {
   const shown = balances.filter((b) => !b.unlimited && (b.quota > 0 || b.available !== 0 || b.pending > 0)).slice(0, 4);
   return (
     <Card className="h-full">
-      <CardHeader title="Leave balance" href="/leave" hrefLabel="Apply" />
+      <CardHeader title="Leave balance" icon={<CalendarDays />} href="/leave" hrefLabel="Apply" />
       <CardBody className="flex flex-col gap-4">
         {shown.length === 0 ? (
           <p className="text-[13px] text-muted">No leave types apply to you yet.</p>
         ) : (
-          <dl className="grid grid-cols-2 gap-2">
-            {shown.map((b) => (
-              <div key={b.leaveTypeId} className="rounded-xl bg-field px-3 py-2.5">
-                <dt className="text-xs text-muted">{b.name}</dt>
-                <dd className="font-display text-xl font-semibold text-ink tabular">
-                  <span className={b.available < 0 ? "text-danger" : undefined}>{b.available}</span>
-                  {b.quota > 0 && <span className="text-sm font-medium text-muted"> / {b.quota + b.carriedForward + b.adjustment}</span>}
-                </dd>
-                {b.pending > 0 && <div className="text-[11px] text-muted">{b.pending} pending</div>}
-              </div>
-            ))}
+          <dl className="flex flex-wrap gap-3">
+            {shown.map((b) => {
+              const Icon = leaveIcon(b.name);
+              return (
+                <div key={b.leaveTypeId} className="flex min-w-0 flex-[1_1_130px] items-center gap-2.5 rounded-xl bg-brand-50 p-3">
+                  <Icon className="size-[26px] shrink-0 text-brand-600" strokeWidth={1.8} aria-hidden />
+                  <div className="min-w-0">
+                    <dt className="text-xs text-ink-2">{b.name}</dt>
+                    <dd className="font-display text-[19px] font-bold text-ink tabular">
+                      <span className={b.available < 0 ? "text-danger" : undefined}>{b.available}</span>
+                      {b.quota > 0 && <span className="text-sm font-medium text-muted"> / {b.quota + b.carriedForward + b.adjustment}</span>}
+                    </dd>
+                    {b.pending > 0 && <div className="text-[11px] text-muted">{b.pending} pending</div>}
+                  </div>
+                </div>
+              );
+            })}
           </dl>
         )}
         {pending.length > 0 && (
@@ -165,7 +179,7 @@ export async function MyTasksCard({ user }: { user: CurrentUser }) {
   const projects = new Map(projectRows.map((p) => [p._id, p.title]));
   return (
     <Card className="h-full">
-      <CardHeader title="My tasks" subtitle={`${total} open`} href="/tasks" hrefLabel="Task board" />
+      <CardHeader title="My tasks" icon={<CheckSquare />} subtitle={`${total} open`} href="/tasks" hrefLabel="Task board" />
       {tasks.length === 0 ? (
         <EmptyState title="Nothing assigned to you" description="Tasks assigned to you will show up here with their deadlines." className="py-8" />
       ) : (
@@ -218,27 +232,31 @@ export async function TimesheetWeekCard({ userId }: { userId: string }) {
           : entries.some((e) => e.status === "submitted")
             ? "submitted"
             : "draft";
-  const peak = Math.max(480, ...days.map((d) => byDay.get(d) ?? 0));
   return (
     <Card className="h-full">
-      <CardHeader title={`Timesheet · week of ${fmtDate(start, "d MMM")}`} action={state === "none" ? <Chip tone="gray">Not started</Chip> : <StatusChip domain="timesheet" value={state} />} href="/timesheets" hrefLabel="Log time" />
-      <CardBody className="flex flex-col gap-4">
+      <CardHeader title={`Timesheet · week of ${fmtDate(start, "d MMM")}`} icon={<Clock />} />
+      <CardBody className="flex flex-col gap-3.5">
+        <div className="-mt-1 flex flex-wrap items-center gap-3.5">
+          {state === "none" ? <Chip tone="gray">Not started</Chip> : <StatusChip domain="timesheet" value={state} />}
+          <CardLink href="/timesheets">Log time</CardLink>
+        </div>
         <div>
-          <div className="font-display text-[28px] leading-none font-semibold text-ink tabular">
-            {formatHours(total)} <span className="text-sm font-medium text-muted">logged of 40 h</span>
+          <div className="font-display text-[22px] leading-none font-bold text-ink tabular">
+            {formatHours(total)} <span className="text-sm font-medium text-ink-2">logged of 40 h</span>
           </div>
           <Progress value={(total / 2400) * 100} className="mt-3" />
         </div>
-        <ul className="grid grid-cols-5 gap-2" aria-label="Hours logged per day">
+        <ul className="flex gap-2" aria-label="Hours logged per day">
           {days.map((d) => {
             const minutes = byDay.get(d) ?? 0;
             return (
-              <li key={d} className="flex flex-col items-center gap-1.5">
-                <span className="flex h-14 w-full items-end rounded-md bg-field">
-                  <span className={cn("w-full rounded-md", d === today ? "bg-chart-1" : "bg-brand-200")} style={{ height: `${Math.max(minutes ? 8 : 0, (minutes / peak) * 100)}%` }} />
-                </span>
-                <span className="text-[11px] font-medium text-muted">{fmtDate(d, "EEE")}</span>
-                <span className="text-xs font-semibold text-ink tabular">{minutes ? formatHours(minutes).replace(" h", "") : "–"}</span>
+              <li
+                key={d}
+                className={cn("min-w-0 flex-1 rounded-[9px] py-2 text-center text-xs font-semibold", d === today ? "bg-brand-100 text-brand-700" : "bg-[#eef3ff] text-ink")}
+                aria-current={d === today ? "date" : undefined}
+              >
+                <div>{fmtDate(d, "EEE")}</div>
+                <div className="mt-[3px] font-medium text-muted tabular">{minutes ? formatHours(minutes).replace(" h", "h") : "–"}</div>
               </li>
             );
           })}
@@ -254,7 +272,7 @@ export async function AnnouncementsCard({ user }: { user: CurrentUser }) {
   const items = await loadAnnouncements(user, today, { limit: 4 });
   return (
     <Card className="h-full">
-      <CardHeader title="Announcements" href="/notifications" hrefLabel="Inbox" />
+      <CardHeader title="Announcements" icon={<Megaphone />} href="/notifications" hrefLabel="Inbox" />
       {items.length === 0 ? (
         <EmptyState icon={<Megaphone className="size-5" />} title="No announcements" description="Company notices will appear here." className="py-8" />
       ) : (
@@ -289,7 +307,7 @@ export async function LatestNotificationsCard({ userId }: { userId: string }) {
   ]);
   return (
     <Card className="h-full">
-      <CardHeader title="Latest notifications" subtitle={unread > 0 ? `${unread} unread` : undefined} href="/notifications" hrefLabel="Inbox" />
+      <CardHeader title="Latest notifications" icon={<Bell />} subtitle={unread > 0 ? `${unread} unread` : undefined} href="/notifications" hrefLabel="Inbox" />
       {items.length === 0 ? (
         <EmptyState icon={<Bell className="size-5" />} title="You're all caught up" description="New alerts about your work will appear here." className="py-8" />
       ) : (

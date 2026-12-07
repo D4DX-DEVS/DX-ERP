@@ -20,7 +20,7 @@ export default async function MyPayslipsPage() {
     return (
       <PageBody>
         <PageHeader overline="Pay & claims · only you, HR and Finance can see this" title={title} />
-        <div className="rounded-[14px] border border-line bg-white">
+        <div className="rounded-card border border-line bg-white shadow-card">
           <EmptyState
             icon={<Banknote className="size-5" />}
             title="No payslips yet"

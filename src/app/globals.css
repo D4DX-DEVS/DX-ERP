@@ -1,60 +1,60 @@
 @import "tailwindcss";
 
-/* D4DX design tokens (from the Foundations › Design tokens artboard). */
+/* D4DX design tokens (2026-12 redesign: brighter blue, navy gradient shell, soft card shadows, Inter throughout). */
 @theme {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-montserrat), var(--font-inter), ui-sans-serif, sans-serif;
+  --font-display: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --color-brand-50: #f1f4fe;
-  --color-brand-100: #e2e8fc;
-  --color-brand-200: #c4d0f7;
-  --color-brand-400: #5b78e0;
-  --color-brand-500: #284cc7;
-  --color-brand-600: #1f3cb3;
-  --color-brand-700: #172e94;
-  --color-brand-800: #0f2291;
-  --color-navy: #0a1450;
-  --color-navy-muted: #8590c2;
-  --color-navy-text: #c3cae8;
-  --color-navy-soft: #a9b3dd;
+  --color-brand-50: #f1f6ff;
+  --color-brand-100: #e6eeff;
+  --color-brand-200: #c9d8fb;
+  --color-brand-400: #4a7fff;
+  --color-brand-500: #2459ec;
+  --color-brand-600: #1747c8;
+  --color-brand-700: #1239a6;
+  --color-brand-800: #0b2190;
+  --color-navy: #07124f;
+  --color-navy-muted: #9fb3e8;
+  --color-navy-text: #e3ecff;
+  --color-navy-soft: #c3d0f5;
 
-  --color-ink: #10183a;
-  --color-ink-2: #3d4566;
-  --color-muted: #5e6583;
-  --color-subtle: #8a93b2;
+  --color-ink: #0f1a3d;
+  --color-ink-2: #33406b;
+  --color-muted: #55608a;
+  --color-subtle: #9aa6c8;
   --color-graphite: #515151;
-  --color-line: #e2e6f0;
-  --color-line-soft: #eef1f7;
-  --color-line-strong: #d5dae8;
-  --color-ground: #f4f6fb;
+  --color-line: #e4e9f7;
+  --color-line-soft: #edf1fa;
+  --color-line-strong: #d9e1f5;
+  --color-ground: #f3f6fc;
   --color-surface: #ffffff;
-  --color-field: #f7f8fc;
-  --color-track: #edf0f6;
-  --color-segment: #e7eaf3;
+  --color-field: #f7f9ff;
+  --color-track: #e3ebfb;
+  --color-segment: #e4e9f7;
 
-  --color-success: #0e7a55;
-  --color-success-bg: #e2f5ec;
-  --color-warning: #9a5800;
-  --color-warning-bg: #fff1d9;
+  --color-success: #116b3a;
+  --color-success-bg: #e3f6ea;
+  --color-warning: #8a5200;
+  --color-warning-bg: #fff1d6;
   --color-danger: #b42323;
   --color-danger-bg: #fde7e7;
   --color-outside: #c2410c;
   --color-outside-bg: #ffede3;
   --color-intern: #6d28d9;
 
-  --color-tone-blue: #1f3cb3;
-  --color-tone-blue-bg: #e2e8fc;
-  --color-tone-green: #0e6b4b;
-  --color-tone-green-bg: #e2f5ec;
-  --color-tone-amber: #8a4f00;
-  --color-tone-amber-bg: #fff1d9;
+  --color-tone-blue: #1747c8;
+  --color-tone-blue-bg: #e6eeff;
+  --color-tone-green: #116b3a;
+  --color-tone-green-bg: #e3f6ea;
+  --color-tone-amber: #8a5200;
+  --color-tone-amber-bg: #fff1d6;
   --color-tone-red: #b42323;
   --color-tone-red-bg: #fde7e7;
   --color-tone-orange: #b03a0a;
   --color-tone-orange-bg: #ffede3;
-  --color-tone-gray: #4a5270;
-  --color-tone-gray-bg: #edf0f6;
+  --color-tone-gray: #3d4766;
+  --color-tone-gray-bg: #eef1f7;
   --color-tone-purple: #6d28d9;
   --color-tone-purple-bg: #f1eafe;
 
@@ -64,9 +64,10 @@
 
   --radius-chip: 6px;
   --radius-input: 10px;
-  --radius-card: 14px;
+  --radius-card: 16px;
   --radius-sheet: 20px;
 
+  --shadow-card: 0 1px 2px rgba(60, 50, 150, 0.04), 0 10px 28px rgba(60, 50, 150, 0.05);
   --shadow-popover: 0 6px 20px rgba(16, 24, 58, 0.1);
   --shadow-modal: 0 20px 48px rgba(16, 24, 58, 0.18);
   --shadow-segment: 0 1px 2px rgba(16, 24, 58, 0.08);
@@ -212,6 +213,24 @@
   .rich-text .ProseMirror-selectednode {
     outline: 2px solid var(--color-brand-500);
   }
+}
+
+/* Primary actions and the active nav item: the redesign's blue gradient. */
+@utility bg-brand-gradient {
+  background-image: linear-gradient(135deg, #2f6bff, #1747c8);
+}
+@utility bg-brand-gradient-hover {
+  background-image: linear-gradient(135deg, #4a7fff, #1f55e0);
+}
+@utility shadow-brand {
+  box-shadow: 0 6px 16px rgba(36, 89, 236, 0.28);
+}
+/* Navy shell (sidebar, tablet rail, phone header). */
+@utility bg-shell {
+  background-image: linear-gradient(180deg, #07124f 0%, #0a1a70 60%, #0b2190 100%);
+}
+@utility bg-shell-row {
+  background-image: linear-gradient(90deg, #07124f, #0b2190);
 }
 
 @utility tabular {

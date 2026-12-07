@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { usePathname } from "next/navigation";
 import { Dialog as D } from "radix-ui";
-import { Clock, FolderKanban, Home, LayoutGrid, NotebookPen, X } from "lucide-react";
+import { Clock, Folder, House, LayoutGrid, Pencil, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { NavSection } from "@/lib/nav";
 import { Avatar } from "@/components/ui/avatar";
@@ -20,13 +20,13 @@ export function TabBar({ sections, user }: { sections: NavSection[]; user: Shell
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const tabs = [
-    { key: "home", label: "Home", href: "/dashboard", icon: Home },
+    { key: "home", label: "Home", href: "/dashboard", icon: House },
     { key: "time", label: "Time", href: "/attendance", icon: Clock },
-    { key: "updates", label: "Updates", href: "/daily-updates", icon: NotebookPen },
-    { key: "projects", label: "Projects", href: "/projects", icon: FolderKanban },
+    { key: "updates", label: "Updates", href: "/daily-updates", icon: Pencil },
+    { key: "projects", label: "Projects", href: "/projects", icon: Folder },
   ];
   const tabClass = (active: boolean) =>
-    cn("flex flex-1 flex-col items-center justify-center gap-1 rounded-[10px] text-[11px] font-semibold", active ? "text-brand-600" : "text-muted");
+    cn("flex flex-1 flex-col items-center justify-center gap-1 rounded-[10px] text-[11px] font-semibold", active ? "bg-brand-50 text-brand-600" : "text-muted");
 
   return (
     <>
@@ -49,15 +49,15 @@ export function TabBar({ sections, user }: { sections: NavSection[]; user: Shell
 
       <D.Root open={open} onOpenChange={setOpen}>
         <D.Portal>
-          <D.Overlay className="fixed inset-0 z-50 animate-fade-in bg-[#0a1450]/40 md:hidden" />
+          <D.Overlay className="fixed inset-0 z-50 animate-fade-in bg-[#07124f]/40 md:hidden" />
           <D.Content className="fixed inset-x-0 bottom-0 z-50 flex max-h-[88dvh] animate-slide-up flex-col rounded-t-[20px] bg-white md:hidden">
-            <div className="flex items-center gap-3 border-b border-line-soft px-5 py-4">
-              <Avatar name={user.name} src={user.photo} size="md" />
+            <div className="flex items-center gap-3 rounded-t-[20px] bg-shell-row px-5 py-4 text-white">
+              <Avatar name={user.name} src={user.photo} size="md" className="bg-white text-brand-600" />
               <div className="min-w-0 flex-1">
-                <D.Title className="truncate font-display text-base font-semibold text-ink">{user.name}</D.Title>
-                <D.Description className="truncate text-xs text-muted">{user.title}</D.Description>
+                <D.Title className="truncate font-display text-base font-semibold text-white">{user.name}</D.Title>
+                <D.Description className="truncate text-xs text-navy-soft">{user.title}</D.Description>
               </div>
-              <D.Close className="flex size-9 items-center justify-center rounded-lg text-muted hover:bg-field" aria-label="Close menu">
+              <D.Close className="flex size-9 items-center justify-center rounded-lg text-navy-text hover:bg-white/10" aria-label="Close menu">
                 <X className="size-5" />
               </D.Close>
             </div>
@@ -74,7 +74,7 @@ export function TabBar({ sections, user }: { sections: NavSection[]; user: Shell
                           key={it.key}
                           href={it.href}
                           onClick={() => setOpen(false)}
-                          className={cn("relative flex flex-col items-center gap-1.5 rounded-xl border px-2 py-3 text-center text-xs font-medium", active ? "border-brand-200 bg-brand-50 text-brand-700" : "border-line text-ink-2")}
+                          className={cn("relative flex flex-col items-center gap-1.5 rounded-xl border px-2 py-3 text-center text-xs font-medium", active ? "border-transparent bg-brand-gradient text-white shadow-brand" : "border-line text-ink-2")}
                         >
                           <Icon className="size-5" strokeWidth={1.8} />
                           <span className="line-clamp-2">{it.label}</span>

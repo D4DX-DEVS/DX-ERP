@@ -137,7 +137,7 @@ export default async function MyLeavePage({ searchParams }: { searchParams: Prom
             ].filter(Boolean) as string[];
             return (
               // Phones: name and count only, three to a row.
-              <div key={b.leaveTypeId} className="flex min-w-0 flex-col justify-between gap-1.5 rounded-[14px] border border-line bg-white p-3 sm:justify-start sm:gap-2 sm:p-4">
+              <div key={b.leaveTypeId} className="flex min-w-0 flex-col justify-between gap-1.5 rounded-card border border-line bg-white shadow-card p-3 sm:justify-start sm:gap-2 sm:p-4">
                 <span className="text-xs leading-tight font-semibold text-ink-2 sm:text-[13px]">{b.name}</span>
                 <span className="font-display text-xl leading-none font-semibold tabular sm:text-[26px]">
                   {b.unlimited ? b.used : b.available}

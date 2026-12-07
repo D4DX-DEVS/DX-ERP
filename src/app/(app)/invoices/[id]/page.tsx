@@ -193,7 +193,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
       )}
 
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <article className="flex min-w-0 flex-col gap-6 rounded-[14px] border border-line bg-white p-5 shadow-popover sm:p-8">
+        <article className="flex min-w-0 flex-col gap-6 rounded-card border border-line bg-white p-5 shadow-popover sm:p-8">
           <div className="flex flex-wrap justify-between gap-6">
             <div className="flex items-center gap-3.5">
               {settings.company.logo && (

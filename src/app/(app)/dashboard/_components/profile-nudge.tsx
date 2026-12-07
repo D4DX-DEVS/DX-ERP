@@ -4,7 +4,6 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { User } from "@/lib/models";
 import { getSettings } from "@/lib/settings";
-import { Progress } from "@/components/ui/page";
 import { loadProfileCompletion } from "@/app/(app)/staff/_lib/completion-data";
 
 const listOf = (items: string[], max = 4) => `${items.slice(0, max).join(" · ")}${items.length > max ? ` and ${items.length - max} more` : ""}`;
@@ -48,26 +47,28 @@ export async function ProfileCompletionNudge({ userId }: { userId: string }) {
   return (
     <Link
       href="/profile#completion"
-      className="group flex flex-col gap-3 rounded-[14px] border border-[#f1d9ac] bg-warning-bg/60 p-4 transition-colors hover:border-warning/50 hover:bg-warning-bg sm:flex-row sm:items-center sm:gap-5 sm:p-5"
+      className="group flex flex-wrap items-center gap-x-5 gap-y-3 rounded-card border border-[#cddcf8] bg-linear-100 from-[#f1f6ff] to-[#e6efff] p-4 shadow-[0_8px_24px_rgba(36,89,236,0.08)] transition-colors hover:border-brand-200 sm:px-[26px] sm:py-[18px]"
     >
-      <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-white text-warning shadow-sm" aria-hidden>
-        <UserRoundPen className="size-5" />
+      <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-white text-brand-600 shadow-sm sm:size-14" aria-hidden>
+        <UserRoundPen className="size-6" />
       </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-2">
-        <span className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <span className="font-display text-[15px] font-semibold text-ink">{yours.length ? "Complete your profile" : "Your part of the profile is done"}</span>
-          <span className="text-[13px] font-semibold text-ink tabular">
-            {completion.pct}% <span className="font-medium text-muted">· {completion.done} of {completion.total} items</span>
-          </span>
-        </span>
-        <Progress value={completion.pct} tone={completion.pct >= 60 ? "brand" : "orange"} />
-        <span className="text-xs break-words text-ink-2">
+      <span className="flex min-w-0 flex-[2_1_300px] flex-col gap-1.5">
+        <span className="font-display text-base font-bold text-ink sm:text-lg">{yours.length ? "Complete your profile" : "Your part of the profile is done"}</span>
+        <span className="text-xs leading-relaxed break-words text-ink-2 sm:text-[13px]">
           {yours.length > 0 ? `Missing: ${listOf(yours)}` : `HR still needs to add: ${listOf(hr)}`}
           {yours.length > 0 && hr.length > 0 ? ` · HR adds your ${listOf(hr, 2).toLowerCase()}` : ""}
         </span>
       </span>
+      <span className="flex min-w-0 flex-[1_1_220px] flex-col gap-2">
+        <span className="text-[13px] text-ink sm:text-right">
+          <b className="tabular">{completion.pct}%</b> · {completion.done} of {completion.total} items
+        </span>
+        <span className="h-3 overflow-hidden rounded-full bg-white" role="progressbar" aria-valuenow={completion.pct} aria-valuemin={0} aria-valuemax={100} aria-label="Profile completion">
+          <span className="block h-full rounded-full bg-linear-to-r from-[#2f6bff] to-[#1747c8]" style={{ width: `${completion.pct}%` }} />
+        </span>
+      </span>
       {yours.length > 0 && (
-        <span className="inline-flex h-9 shrink-0 items-center gap-1.5 self-start rounded-[10px] bg-brand-600 px-3.5 text-[13px] font-semibold text-white group-hover:bg-brand-700 sm:self-center">
+        <span className="inline-flex h-11 shrink-0 items-center gap-2 rounded-[10px] bg-brand-gradient px-5 text-[13px] font-semibold text-white shadow-brand group-hover:bg-brand-gradient-hover sm:h-[46px] sm:px-[22px]">
           Finish profile
           <ArrowRight className="size-4" aria-hidden />
         </span>

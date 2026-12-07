@@ -55,7 +55,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
         description={`${active.description} Every change is written to the audit trail.`}
       />
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
-        <nav aria-label="Settings sections" className="scrollbar-thin hidden w-56 shrink-0 flex-col gap-0.5 rounded-[14px] border border-line bg-white p-2 lg:sticky lg:top-24 lg:flex lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto">
+        <nav aria-label="Settings sections" className="scrollbar-thin hidden w-56 shrink-0 flex-col gap-0.5 rounded-card border border-line bg-white shadow-card p-2 lg:sticky lg:top-24 lg:flex lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto">
           {visible.map((s) => (
             <Link
               key={s.key}
