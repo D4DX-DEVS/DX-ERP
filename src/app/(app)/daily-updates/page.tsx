@@ -10,6 +10,7 @@ import { db } from "@/lib/db";
 import { DailyUpdate, Project, User } from "@/lib/models";
 import { dateParam, idParam, PAGE_SIZE, pageParam, param, type SearchParams } from "@/lib/query";
 import { canOpenReport, getReport } from "@/lib/reports/registry";
+import { richListHtml, sanitizeRichText } from "@/lib/rich-text";
 import { getSettings } from "@/lib/settings";
 import { inList } from "@/lib/sql";
 import { addDays, fmtDate, todayKey } from "@/lib/time";
@@ -22,6 +23,9 @@ import { UpdateEditor, type ProjectOption } from "./update-editor";
 export const metadata = { title: "Daily updates" };
 
 const projectLabel = (p: { projectNo: string | null; title: string | null }) => (p.title ? `${p.projectNo} · ${p.title}` : "Removed project");
+
+/** A row's update as clean HTML: its rich text, or (saved before rich text) its points as a bulleted list. */
+const updateHtml = (r: { notes: string | null; points: string[] }) => (r.notes ? sanitizeRichText(r.notes, { advanced: true }) : richListHtml(r.points));
 
 /** "Wed, 18 Nov" this year, "18 Nov 2025" before. */
 const dayLabel = (date: string, today: string) => fmtDate(date, date.slice(0, 4) === today.slice(0, 4) ? "EEE, d MMM" : "d MMM yyyy");
@@ -70,6 +74,7 @@ async function dayUpdates(where: Filter, page: number, withPeople: boolean): Pro
         date: DailyUpdate.date,
         project: DailyUpdate.project,
         points: DailyUpdate.points,
+        notes: DailyUpdate.notes,
         updatedAt: DailyUpdate.updatedAt,
         projectNo: Project.projectNo,
         title: Project.title,
@@ -90,7 +95,7 @@ async function dayUpdates(where: Filter, page: number, withPeople: boolean): Pro
   for (const r of rows) {
     const day = byGroup.get(`${r.user}|${r.date}`);
     if (!day) continue;
-    day.projects.push({ id: r.project, label: projectLabel(r), points: r.points });
+    day.projects.push({ id: r.project, label: projectLabel(r), html: updateHtml(r) });
     if (r.updatedAt > day.updatedAt) day.updatedAt = r.updatedAt;
   }
   return { total: counted?.n ?? 0, days: [...byGroup.values()] };
@@ -104,7 +109,7 @@ async function MyUpdates({ user, sp }: { user: CurrentUser; sp: SearchParams }) 
 
   const [loggable, dayRows, settings] = await Promise.all([
     dailyUpdateProjectIds(user),
-    db().select({ project: DailyUpdate.project, points: DailyUpdate.points }).from(DailyUpdate).where(and(mine, eq(DailyUpdate.date, date))),
+    db().select({ project: DailyUpdate.project, points: DailyUpdate.points, notes: DailyUpdate.notes }).from(DailyUpdate).where(and(mine, eq(DailyUpdate.date, date))),
     getSettings(),
   ]);
 
@@ -121,14 +126,14 @@ async function MyUpdates({ user, sp }: { user: CurrentUser; sp: SearchParams }) 
   const initial = dayRows
     .filter((r) => order.has(r.project))
     .sort((a, b) => order.get(a.project)! - order.get(b.project)!)
-    .map((r) => ({ project: r.project, points: r.points }));
+    .map((r) => ({ project: r.project, notes: updateHtml(r) }));
 
   // Only the chosen day's update: earlier days are reached with the day picker.
   return (
     <Card>
       <CardHeader
         title={date === today && !dayRows.length ? "What did you work on today?" : "Your update"}
-        subtitle={dayRows.length ? "Posted — edit the points and save to update it." : "Add the projects you worked on and list your points."}
+        subtitle={dayRows.length ? "Posted — edit it and save to update it." : "Add the projects you worked on and write what you did on each."}
         action={<DayPicker date={date} today={today} label={dayLabel(date, today)} prev={addDays(date, -1)} next={date < today ? addDays(date, 1) : undefined} />}
       />
       <CardBody>

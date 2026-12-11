@@ -5,23 +5,50 @@ import { EditorContent, useEditor, useEditorState, type AnyExtension, type Edito
 import StarterKit from "@tiptap/starter-kit";
 import { BackgroundColor, Color, FontFamily, FontSize, TextStyle } from "@tiptap/extension-text-style";
 import TextAlign from "@tiptap/extension-text-align";
+import { TableKit } from "@tiptap/extension-table";
+import { TaskItem, TaskList } from "@tiptap/extension-list";
+import Subscript from "@tiptap/extension-subscript";
+import Superscript from "@tiptap/extension-superscript";
+import { Placeholder } from "@tiptap/extensions";
 import { DropdownMenu, Popover } from "radix-ui";
 import {
+  BetweenHorizontalEnd,
+  BetweenHorizontalStart,
+  BetweenVerticalEnd,
+  BetweenVerticalStart,
   Bold,
   ChevronDown,
+  Code,
+  Columns3,
   Highlighter,
   Italic,
   Link2,
   List,
+  ListChecks,
+  ListIndentDecrease,
+  ListIndentIncrease,
   ListOrdered,
+  Maximize2,
+  Minimize2,
   Minus,
+  PanelLeft,
+  PanelTop,
+  Quote,
   Redo2,
   RemoveFormatting,
+  Rows3,
+  SquareCode,
   Strikethrough,
+  Subscript as SubscriptIcon,
+  Superscript as SuperscriptIcon,
+  Table as TableIcon,
+  TableCellsMerge,
+  TableCellsSplit,
   TextAlignCenter,
   TextAlignEnd,
   TextAlignJustify,
   TextAlignStart,
+  Trash2,
   Underline,
   Undo2,
 } from "lucide-react";
@@ -42,8 +69,9 @@ type BlockKey = (typeof BLOCKS)[number]["key"];
 
 /**
  * Rich-text field (TipTap): block style, font, size, bold / italic / underline / strike, text colour, highlight,
- * alignment, lists, links, a horizontal rule and clear formatting. Posts its HTML as `name` ("" when empty); the server
- * cleans it with `sanitizeRichText` before storing it. `defaultValue` must already be clean HTML (`richTextHtml`).
+ * alignment, lists, links, a horizontal rule and clear formatting. `advanced` adds tables, checklists, list indent,
+ * quotes, code, subscript / superscript and a full-screen mode. Posts its HTML as `name` ("" when empty); the server
+ * cleans it with `sanitizeRichText` (with the same `advanced`) before storing it. `defaultValue` must already be clean.
  */
 export function RichTextEditor({
   name,
@@ -53,6 +81,9 @@ export function RichTextEditor({
   extensions = [],
   editorRef,
   onChange,
+  advanced = false,
+  placeholder,
+  autoFocus = false,
 }: {
   name: string;
   defaultValue?: string;
@@ -63,16 +94,23 @@ export function RichTextEditor({
   /** Receives the editor, for callers that insert content (e.g. the document template editor). */
   editorRef?: RefObject<Editor | null>;
   onChange?: (html: string) => void;
+  /** Tables, checklists, quotes, code, subscript / superscript and full screen (read once). */
+  advanced?: boolean;
+  /** Hint shown while the field is empty (read once). */
+  placeholder?: string;
+  autoFocus?: boolean;
 }) {
   const [html, setHtml] = useState(defaultValue);
+  const [fullScreen, setFullScreen] = useState(false);
   const editor = useEditor({
     immediatelyRender: false,
+    autofocus: autoFocus ? "end" : false,
     extensions: [
       StarterKit.configure({
         heading: { levels: [1, 2, 3] },
-        blockquote: false,
-        code: false,
-        codeBlock: false,
+        blockquote: advanced ? {} : false,
+        code: advanced ? {} : false,
+        codeBlock: advanced ? {} : false,
         link: { openOnClick: false, autolink: true, defaultProtocol: "https", protocols: ["http", "https", "mailto", "tel"] },
       }),
       TextStyle,
@@ -81,12 +119,15 @@ export function RichTextEditor({
       FontFamily,
       FontSize,
       TextAlign.configure({ types: ["heading", "paragraph"] }),
+      ...(advanced ? [TableKit.configure({ table: { resizable: false } }), TaskList, TaskItem.configure({ nested: true }), Subscript, Superscript] : []),
+      ...(placeholder ? [Placeholder.configure({ placeholder })] : []),
       ...extensions,
     ],
     content: defaultValue,
     editorProps: {
       attributes: {
-        class: "rich-text min-h-28 max-h-[28rem] overflow-y-auto px-3.5 py-2.5 text-sm text-ink outline-none",
+        // useEditor re-applies changed options on render, so the height follows full screen.
+        class: cn("rich-text min-h-28 overflow-y-auto px-3.5 py-2.5 text-sm text-ink outline-none", fullScreen ? "h-full" : "max-h-[28rem]"),
         ...(label ? { "aria-label": label } : {}),
         id: name,
       },
@@ -106,11 +147,33 @@ export function RichTextEditor({
       className={cn(
         "overflow-hidden rounded-[10px] border border-line-strong bg-white transition-shadow focus-within:border-brand-500 focus-within:ring-[3px] focus-within:ring-brand-100",
         className,
+        // The spread shadow dims the page around the full-screen editor.
+        fullScreen && "fixed inset-2 z-50 flex flex-col shadow-[0_0_0_100vmax_rgb(7_18_79/0.45)] sm:inset-6",
       )}
+      onKeyDown={(e) => {
+        // Escape inside a toolbar menu (portalled, so not in this element) only closes the menu.
+        if (fullScreen && e.key === "Escape" && e.currentTarget.contains(e.target as Node)) {
+          e.preventDefault();
+          setFullScreen(false);
+        }
+      }}
     >
       <input type="hidden" name={name} value={html} />
-      {editor ? <Toolbar editor={editor} /> : <div className="h-9 border-b border-line-soft" />}
-      <EditorContent editor={editor} />
+      {editor ? (
+        <Toolbar
+          editor={editor}
+          advanced={advanced}
+          fullScreen={fullScreen}
+          onFullScreen={() => {
+            setFullScreen((f) => !f);
+            // Keeps typing (and Esc to leave) in the text.
+            editor.commands.focus();
+          }}
+        />
+      ) : (
+        <div className="h-9 border-b border-line-soft" />
+      )}
+      <EditorContent editor={editor} className={cn(fullScreen && "min-h-0 flex-1")} />
     </div>
   );
 }
@@ -122,7 +185,7 @@ const ALIGNS = [
   { key: "justify", label: "Justify", icon: <TextAlignJustify /> },
 ] as const;
 
-function Toolbar({ editor }: { editor: Editor }) {
+function Toolbar({ editor, advanced, fullScreen, onFullScreen }: { editor: Editor; advanced: boolean; fullScreen: boolean; onFullScreen: () => void }) {
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => {
@@ -144,6 +207,15 @@ function Toolbar({ editor }: { editor: Editor }) {
         size: String(textStyle.fontSize ?? ""),
         canUndo: e.can().undo(),
         canRedo: e.can().redo(),
+        task: e.isActive("taskList"),
+        quote: e.isActive("blockquote"),
+        codeBlock: e.isActive("codeBlock"),
+        code: e.isActive("code"),
+        sub: e.isActive("subscript"),
+        sup: e.isActive("superscript"),
+        table: e.isActive("table"),
+        canIndent: e.can().sinkListItem("listItem") || e.can().sinkListItem("taskItem"),
+        canOutdent: e.can().liftListItem("listItem") || e.can().liftListItem("taskItem"),
       };
     },
   });
@@ -244,6 +316,45 @@ function Toolbar({ editor }: { editor: Editor }) {
       <ToolButton label="Numbered list" active={s.ordered} onClick={() => chain().toggleOrderedList().run()}>
         <ListOrdered />
       </ToolButton>
+      {advanced && (
+        <>
+          <ToolButton label="Checklist" active={s.task} onClick={() => chain().toggleTaskList().run()}>
+            <ListChecks />
+          </ToolButton>
+          <ToolButton
+            label="Decrease indent (Shift+Tab)"
+            disabled={!s.canOutdent}
+            onClick={() => (editor.can().liftListItem("taskItem") ? chain().liftListItem("taskItem") : chain().liftListItem("listItem")).run()}
+          >
+            <ListIndentDecrease />
+          </ToolButton>
+          <ToolButton
+            label="Increase indent (Tab)"
+            disabled={!s.canIndent}
+            onClick={() => (editor.can().sinkListItem("taskItem") ? chain().sinkListItem("taskItem") : chain().sinkListItem("listItem")).run()}
+          >
+            <ListIndentIncrease />
+          </ToolButton>
+          <Divider />
+
+          <TableMenu editor={editor} inTable={s.table} />
+          <ToolButton label="Quote" active={s.quote} onClick={() => chain().toggleBlockquote().run()}>
+            <Quote />
+          </ToolButton>
+          <ToolButton label="Code block" active={s.codeBlock} onClick={() => chain().toggleCodeBlock().run()}>
+            <SquareCode />
+          </ToolButton>
+          <ToolButton label="Inline code" active={s.code} onClick={() => chain().toggleCode().run()}>
+            <Code />
+          </ToolButton>
+          <ToolButton label="Subscript" active={s.sub} onClick={() => chain().toggleSubscript().run()}>
+            <SubscriptIcon />
+          </ToolButton>
+          <ToolButton label="Superscript" active={s.sup} onClick={() => chain().toggleSuperscript().run()}>
+            <SuperscriptIcon />
+          </ToolButton>
+        </>
+      )}
       <Divider />
 
       <LinkPicker editor={editor} active={s.link} href={s.href} />
@@ -253,7 +364,110 @@ function Toolbar({ editor }: { editor: Editor }) {
       <ToolButton label="Clear formatting" onClick={() => chain().unsetAllMarks().clearNodes().unsetTextAlign().run()}>
         <RemoveFormatting />
       </ToolButton>
+      {advanced && (
+        <span className="ml-auto">
+          <ToolButton label={fullScreen ? "Exit full screen (Esc)" : "Full screen"} active={fullScreen} onClick={onFullScreen}>
+            {fullScreen ? <Minimize2 /> : <Maximize2 />}
+          </ToolButton>
+        </span>
+      )}
     </div>
+  );
+}
+
+const GRID = 8;
+
+/** Insert a table by picking its size on a grid; inside a table, the row / column / cell commands instead. */
+function TableMenu({ editor, inTable }: { editor: Editor; inTable: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [size, setSize] = useState({ rows: 0, cols: 0 });
+  const run = (fn: (c: ReturnType<Editor["chain"]>) => ReturnType<Editor["chain"]>) => {
+    fn(editor.chain().focus()).run();
+    setOpen(false);
+  };
+  const ops: { label: string; icon: ReactNode; run: (c: ReturnType<Editor["chain"]>) => ReturnType<Editor["chain"]>; danger?: boolean }[] = [
+    { label: "Insert row above", icon: <BetweenHorizontalStart />, run: (c) => c.addRowBefore() },
+    { label: "Insert row below", icon: <BetweenHorizontalEnd />, run: (c) => c.addRowAfter() },
+    { label: "Insert column left", icon: <BetweenVerticalStart />, run: (c) => c.addColumnBefore() },
+    { label: "Insert column right", icon: <BetweenVerticalEnd />, run: (c) => c.addColumnAfter() },
+    { label: "Merge cells", icon: <TableCellsMerge />, run: (c) => c.mergeCells() },
+    { label: "Split cell", icon: <TableCellsSplit />, run: (c) => c.splitCell() },
+    { label: "Header row", icon: <PanelTop />, run: (c) => c.toggleHeaderRow() },
+    { label: "Header column", icon: <PanelLeft />, run: (c) => c.toggleHeaderColumn() },
+    { label: "Delete row", icon: <Rows3 />, run: (c) => c.deleteRow(), danger: true },
+    { label: "Delete column", icon: <Columns3 />, run: (c) => c.deleteColumn(), danger: true },
+    { label: "Delete table", icon: <Trash2 />, run: (c) => c.deleteTable(), danger: true },
+  ];
+  return (
+    <Popover.Root
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        setSize({ rows: 0, cols: 0 });
+      }}
+    >
+      <Popover.Trigger asChild>
+        <button type="button" aria-label="Table" title="Table" aria-pressed={inTable} onMouseDown={(e) => e.preventDefault()} className={cn(toolClass(inTable), "pr-0.5 pl-1.5")}>
+          <TableIcon />
+          <ChevronDown className="!size-3 shrink-0 opacity-60" />
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="start"
+          sideOffset={4}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            editor.commands.focus();
+          }}
+          className="z-50 animate-fade-in rounded-lg border border-line bg-white p-1 shadow-popover"
+        >
+          {inTable ? (
+            <div className="flex min-w-44 flex-col">
+              {ops.map((op, i) => (
+                <button
+                  key={op.label}
+                  type="button"
+                  disabled={!op.run(editor.can().chain().focus()).run()}
+                  onClick={() => run(op.run)}
+                  className={cn(
+                    "flex min-h-7 items-center gap-2 rounded-md px-2 py-1 text-left text-[13px] text-ink hover:bg-field disabled:pointer-events-none disabled:opacity-35 [&_svg]:size-4 [&_svg]:text-ink-2",
+                    op.danger && "text-danger [&_svg]:text-danger",
+                    i > 0 && op.danger && !ops[i - 1].danger && "mt-1 border-t border-line-soft pt-1.5",
+                  )}
+                >
+                  {op.icon}
+                  {op.label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-1.5 p-1.5">
+              <div className="text-xs font-semibold text-muted">{size.rows ? `${size.rows} × ${size.cols} table` : "Insert table"}</div>
+              <div className="grid gap-[3px]" style={{ gridTemplateColumns: `repeat(${GRID}, 1rem)` }} onMouseLeave={() => setSize({ rows: 0, cols: 0 })}>
+                {Array.from({ length: GRID * GRID }, (_, i) => {
+                  const rows = Math.floor(i / GRID) + 1;
+                  const cols = (i % GRID) + 1;
+                  const on = rows <= size.rows && cols <= size.cols;
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      aria-label={`${rows} × ${cols} table`}
+                      onMouseEnter={() => setSize({ rows, cols })}
+                      onFocus={() => setSize({ rows, cols })}
+                      onClick={() => run((c) => c.insertTable({ rows, cols, withHeaderRow: true }))}
+                      className={cn("size-4 rounded-[3px] border", on ? "border-brand-500 bg-brand-100" : "border-line-strong bg-white")}
+                    />
+                  );
+                })}
+              </div>
+              <div className="text-[11px] text-subtle">The first row is a header row.</div>
+            </div>
+          )}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 

@@ -5,7 +5,8 @@ import { FolderKanban, Plus, Trash2, X } from "lucide-react";
 import { ActionButton } from "@/components/ui/actions";
 import { Button } from "@/components/ui/button";
 import { ActionForm, SubmitButton, useFormState } from "@/components/ui/form";
-import { Select, Textarea } from "@/components/ui/input";
+import { Select } from "@/components/ui/input";
+import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { deleteDailyUpdate, saveDailyUpdate } from "./actions";
 import { MAX_PROJECTS } from "./limits";
 
@@ -16,21 +17,18 @@ export interface ProjectOption {
 
 interface Entry {
   project: string;
-  /** Free-form notes; every non-empty line is saved as one point. */
-  text: string;
+  /** The rich-text update (HTML); the server cleans it and keeps its plain lines as points. */
+  notes: string;
 }
 
-const pointCount = (text: string) => text.split("\n").filter((line) => line.trim()).length;
-
-/** Notes for one project: type freely, one point per line. */
-function ProjectBlock({ entry, label, autoFocus, onChange, onRemove }: { entry: Entry; label: string; autoFocus: boolean; onChange: (text: string) => void; onRemove: () => void }) {
+/** The update for one project, in the rich-text editor. */
+function ProjectBlock({ entry, label, autoFocus, onChange, onRemove }: { entry: Entry; label: string; autoFocus: boolean; onChange: (notes: string) => void; onRemove: () => void }) {
   const { errors } = useFormState();
-  const error = errors[`points.${entry.project}`];
-  const count = pointCount(entry.text);
+  const error = errors[`notes.${entry.project}`];
 
   return (
-    <div className="overflow-hidden rounded-xl border border-line bg-white" data-invalid={error ? "" : undefined}>
-      <div className="flex items-center justify-between gap-2 border-b border-line-soft bg-field/60 py-1.5 pr-1.5 pl-3">
+    <div className="rounded-xl border border-line bg-white" data-invalid={error ? "" : undefined}>
+      <div className="flex items-center justify-between gap-2 rounded-t-xl border-b border-line-soft bg-field/60 py-1.5 pr-1.5 pl-3">
         <span className="flex min-w-0 items-center gap-2 text-[13px] font-semibold text-ink">
           <FolderKanban className="size-4 shrink-0 text-brand-600" aria-hidden />
           <span className="break-words">{label}</span>
@@ -40,20 +38,17 @@ function ProjectBlock({ entry, label, autoFocus, onChange, onRemove }: { entry: 
         </Button>
       </div>
       <div className="flex flex-col gap-1.5 p-2 sm:p-3">
-        <Textarea
-          aria-label={`What you worked on for ${label}`}
-          value={entry.text}
+        <RichTextEditor
+          name={`notes-${entry.project}`}
+          label={`What you worked on for ${label}`}
+          defaultValue={entry.notes}
           autoFocus={autoFocus}
-          rows={Math.max(4, entry.text.split("\n").length + 1)}
-          placeholder={"One point per line, for example:\nFixed the invoice PDF layout\nReviewed the leave approval flow"}
-          aria-invalid={error ? true : undefined}
-          className="field-sizing-content min-h-28 resize-y"
-          onChange={(e) => onChange(e.target.value)}
+          advanced
+          placeholder="What did you work on? Use lists, checklists, tables and headings to organise it."
+          className={error ? "border-danger" : undefined}
+          onChange={onChange}
         />
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="text-muted">{count === 0 ? "Each line becomes a point." : `${count} point${count === 1 ? "" : "s"} · each line becomes a point.`}</span>
-          {error && <p className="font-medium text-danger">{error}</p>}
-        </div>
+        {error && <p className="text-xs font-medium text-danger">{error}</p>}
       </div>
     </div>
   );
@@ -91,9 +86,9 @@ function AddProject({ options, disabled, onAdd }: { options: ProjectOption[]; di
   );
 }
 
-/** The signed-in person's update for one day: pick projects, then write notes under each (one point per line). */
-export function UpdateEditor({ date, projects, initial, exists, allProjects = false }: { date: string; projects: ProjectOption[]; initial: { project: string; points: string[] }[]; exists: boolean; allProjects?: boolean }) {
-  const [entries, setEntries] = useState<Entry[]>(() => initial.map((e) => ({ project: e.project, text: e.points.join("\n") })));
+/** The signed-in person's update for one day: pick projects, then write the update for each in the rich-text editor. */
+export function UpdateEditor({ date, projects, initial, exists, allProjects = false }: { date: string; projects: ProjectOption[]; initial: Entry[]; exists: boolean; allProjects?: boolean }) {
+  const [entries, setEntries] = useState<Entry[]>(initial);
   const [focusProject, setFocusProject] = useState<string>();
   const labels = new Map(projects.map((p) => [p.id, p.label]));
   const chosen = new Set(entries.map((e) => e.project));
@@ -101,13 +96,13 @@ export function UpdateEditor({ date, projects, initial, exists, allProjects = fa
 
   const addProject = (id: string) => {
     if (!id || chosen.has(id) || entries.length >= MAX_PROJECTS) return;
-    setEntries([...entries, { project: id, text: "" }]);
+    setEntries([...entries, { project: id, notes: "" }]);
     setFocusProject(id);
   };
-  const setText = (project: string, text: string) => setEntries(entries.map((e) => (e.project === project ? { ...e, text } : e)));
+  const setNotes = (project: string, notes: string) => setEntries((all) => all.map((e) => (e.project === project ? { ...e, notes } : e)));
 
   return (
-    <ActionForm action={saveDailyUpdate} values={{ date, entries: entries.map((e) => ({ project: e.project, points: e.text.split("\n") })) }} successMessage="Daily update saved">
+    <ActionForm action={saveDailyUpdate} values={{ date, entries }} successMessage="Daily update saved">
       {entries.length > 0 && (
         <div className="flex flex-col gap-3">
           {entries.map((entry) => (
@@ -116,7 +111,7 @@ export function UpdateEditor({ date, projects, initial, exists, allProjects = fa
               entry={entry}
               label={labels.get(entry.project) ?? "Project"}
               autoFocus={entry.project === focusProject}
-              onChange={(text) => setText(entry.project, text)}
+              onChange={(notes) => setNotes(entry.project, notes)}
               onRemove={() => setEntries(entries.filter((e) => e.project !== entry.project))}
             />
           ))}

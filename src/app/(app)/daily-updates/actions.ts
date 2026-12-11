@@ -7,25 +7,26 @@ import { isStaff } from "@/lib/auth/session";
 import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { DailyUpdate, newId, Project } from "@/lib/models";
+import { RICH_TEXT_MAX, richTextLines, sanitizeRichText } from "@/lib/rich-text";
 import { inList, notInList } from "@/lib/sql";
 import { fmtDate, todayKey } from "@/lib/time";
 import { zs } from "@/lib/validation";
 import { dailyUpdateProjectIds } from "./scope";
-import { MAX_POINTS, MAX_PROJECTS, POINT_MAX } from "./limits";
+import { MAX_PROJECTS } from "./limits";
 
-/** Rows per insert statement: 7 columns each, D1 allows 100 bound parameters. */
-const ROWS_PER_INSERT = 14;
+/** Rows per insert statement: 8 columns each, D1 allows 100 bound parameters. */
+const ROWS_PER_INSERT = 12;
 
 const schema = z.object({
   date: zs.date("Date"),
   entries: z
-    .array(z.object({ project: zs.id("Project"), // Raw lines of the notes box, blank ones included.
-        points: z.array(z.string()).max(MAX_POINTS * 5, `Up to ${MAX_POINTS} points per project`) }))
+    .array(z.object({ project: zs.id("Project"), // The editor's HTML, cleaned below.
+        notes: z.string().max(RICH_TEXT_MAX * 2, "This update is too long") }))
     .max(MAX_PROJECTS, `Up to ${MAX_PROJECTS} projects a day`)
     .default([]),
 });
 
-/** One line of the notes box: trimmed, without a typed bullet or number ("- ", "• ", "1. "), since points are shown as a list. */
+/** One plain line of the update: trimmed, without a typed bullet or number ("- ", "• ", "1. "). */
 const cleanPoint = (line: string) => line.replace(/^\s*(?:[-*•◦▪–—]|\d{1,3}[.)])\s+/, "").trim();
 
 /** Saves the signed-in user's update for a day: one set of points per project, replacing what was saved for that day. */
@@ -36,11 +37,8 @@ export async function saveDailyUpdate(input: Record<string, unknown>): Promise<A
     const data = parse(schema, input);
     if (data.date > todayKey()) throw new ActionError("You can't post an update for a future date.", { date: "Choose today or an earlier date" });
 
-    const entries = new Map<string, string[]>();
-    for (const e of data.entries) {
-      const points = e.points.map(cleanPoint).filter(Boolean);
-      entries.set(e.project, [...(entries.get(e.project) ?? []), ...points]);
-    }
+    const entries = new Map<string, string>();
+    for (const e of data.entries) entries.set(e.project, (entries.get(e.project) ?? "") + e.notes);
     if (entries.size === 0) throw new ActionError("Add at least one project with what you worked on.", { projects: "Pick a project" });
 
     const [loggable, existing, projects] = await Promise.all([
@@ -51,15 +49,18 @@ export async function saveDailyUpdate(input: Record<string, unknown>): Promise<A
     // A day's own projects stay editable even if the person has since left that project.
     const allowed = new Set([...loggable, ...existing.map((r) => r.project)]);
     const projectNo = new Map(projects.map((p) => [p.id, p.projectNo]));
-    for (const [project, points] of entries) {
+    const cleaned = new Map<string, { notes: string; points: string[] }>();
+    for (const [project, html] of entries) {
       if (!projectNo.has(project) || !allowed.has(project)) throw new ActionError("You can only post updates for your assigned projects.", { projects: "Choose one of your projects" });
-      if (points.length === 0) throw new ActionError(`Write what you worked on for ${projectNo.get(project)}.`, { [`points.${project}`]: "Write at least one line" });
-      if (points.length > MAX_POINTS) throw new ActionError(`Up to ${MAX_POINTS} points per project.`, { [`points.${project}`]: "Too many points" });
-      if (points.some((p) => p.length > POINT_MAX)) throw new ActionError(`Keep each line under ${POINT_MAX} characters.`, { [`points.${project}`]: "A line is too long" });
+      const notes = sanitizeRichText(html, { advanced: true });
+      const points = richTextLines(notes).map(cleanPoint).filter(Boolean);
+      if (points.length === 0) throw new ActionError(`Write what you worked on for ${projectNo.get(project)}.`, { [`notes.${project}`]: "Write what you worked on" });
+      if (notes.length > RICH_TEXT_MAX) throw new ActionError(`The update for ${projectNo.get(project)} is too long.`, { [`notes.${project}`]: "Shorten this update" });
+      cleaned.set(project, { notes, points });
     }
 
     const now = new Date();
-    const rows = [...entries].map(([project, points]) => ({ _id: newId(), user: user._id, date: data.date, project, points, createdAt: now, updatedAt: now }));
+    const rows = [...cleaned].map(([project, e]) => ({ _id: newId(), user: user._id, date: data.date, project, points: e.points, notes: e.notes, createdAt: now, updatedAt: now }));
     const dayRows = and(eq(DailyUpdate.user, user._id), eq(DailyUpdate.date, data.date));
     const inserts = [];
     for (let i = 0; i < rows.length; i += ROWS_PER_INSERT) {
@@ -67,7 +68,7 @@ export async function saveDailyUpdate(input: Record<string, unknown>): Promise<A
         db()
           .insert(DailyUpdate)
           .values(rows.slice(i, i + ROWS_PER_INSERT))
-          .onConflictDoUpdate({ target: [DailyUpdate.user, DailyUpdate.date, DailyUpdate.project], set: { points: sql`excluded.points`, updatedAt: now } }),
+          .onConflictDoUpdate({ target: [DailyUpdate.user, DailyUpdate.date, DailyUpdate.project], set: { points: sql`excluded.points`, notes: sql`excluded.notes`, updatedAt: now } }),
       );
     }
     // One atomic round trip: drop projects removed from the day, then upsert the rest (keeps each row's createdAt).

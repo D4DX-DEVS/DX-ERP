@@ -1,6 +1,7 @@
 /**
- * Rich text (invoice notes): the small HTML subset the editor writes (paragraphs, headings 1–3, lists, line breaks,
- * rules, bold / italic / underline / strike, links, and text colour, highlight, font and size).
+ * Rich text (invoice notes, daily updates): the small HTML subset the editor writes (paragraphs, headings 1–3, lists,
+ * line breaks, rules, bold / italic / underline / strike, links, and text colour, highlight, font and size). The
+ * `advanced` subset (daily updates) adds tables, quotes, code, subscript / superscript and checklists.
  *
  * `sanitizeRichText` rebuilds the HTML from a parse tree, so only the tags, attributes and style values listed here
  * can come out of it — everything else is dropped or reduced to its text, and all text is escaped. It runs on the
@@ -236,15 +237,58 @@ const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;")
 const BLOCK_TAG: Record<string, string> = { p: "p", div: "p", blockquote: "p", pre: "p", h1: "h1", h2: "h2", h3: "h3", h4: "h3", h5: "h3", h6: "h3", li: "li" };
 const MARK_TAG: Record<string, string> = { strong: "strong", b: "strong", em: "em", i: "em", u: "u", ins: "u", s: "s", strike: "s", del: "s", mark: "mark" };
 
-function serialize(nodes: Node[]): string {
+const isEl = (n: Node): n is El => typeof n !== "string";
+
+/** Text only, as written (code keeps its spacing and line breaks). */
+const rawText = (nodes: Node[]): string => nodes.map((n) => (typeof n === "string" ? n : n.tag === "br" ? "\n" : rawText(n.children))).join("");
+
+/** A span count from a table cell attribute, 2–50, or none. */
+const span = (name: string, value: string | undefined) => {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 1 && n <= 50 ? ` ${name}="${n}"` : "";
+};
+
+/** Rows of a table, wherever they sit (directly or in thead / tbody / tfoot); other children are dropped. */
+function tableRows(table: El): El[] {
+  return table.children.filter(isEl).flatMap((c) => (c.tag === "tr" ? [c] : ["thead", "tbody", "tfoot"].includes(c.tag) ? c.children.filter(isEl).filter((r) => r.tag === "tr") : []));
+}
+
+/** The advanced-only elements; `undefined` when the element is not one of them. */
+function serializeAdvanced(n: El): string | undefined {
+  const inner = () => serialize(n.children, true);
+  if (n.tag === "table") {
+    const rows = tableRows(n).map((r) => {
+      const cells = r.children.filter(isEl).filter((c) => c.tag === "td" || c.tag === "th");
+      return `<tr>${cells.map((c) => `<${c.tag}${span("colspan", c.attrs.colspan)}${span("rowspan", c.attrs.rowspan)}>${serialize(c.children, true)}</${c.tag}>`).join("")}</tr>`;
+    });
+    return rows.length ? `<table><tbody>${rows.join("")}</tbody></table>` : "";
+  }
+  if (n.tag === "blockquote") return `<blockquote>${inner()}</blockquote>`;
+  if (n.tag === "pre") return `<pre><code>${escapeHtml(rawText(n.children))}</code></pre>`;
+  if (n.tag === "code") return `<code>${escapeHtml(rawText(n.children))}</code>`;
+  if (n.tag === "sub" || n.tag === "sup") return `<${n.tag}>${inner()}</${n.tag}>`;
+  if (n.tag === "ul" && n.attrs["data-type"] === "taskList") return `<ul data-type="taskList">${inner()}</ul>`;
+  if (n.tag === "li" && n.attrs["data-type"] === "taskItem") {
+    // The editor writes <label><input type=checkbox></label><div>content</div>; only the content and the tick are kept.
+    const body = n.children.find((c): c is El => isEl(c) && c.tag === "div");
+    const content = body ? body.children : n.children.filter((c) => !isEl(c) || c.tag !== "label");
+    const checked = n.attrs["data-checked"] === "" || n.attrs["data-checked"] === "true";
+    return `<li data-type="taskItem" data-checked="${checked}">${serialize(content, true)}</li>`;
+  }
+  return undefined;
+}
+
+function serialize(nodes: Node[], advanced: boolean): string {
   let out = "";
   for (const n of nodes) {
     if (typeof n === "string") {
       out += escapeHtml(n);
       continue;
     }
-    const inner = () => serialize(n.children);
-    if (n.tag === "br") out += "<br>";
+    const inner = () => serialize(n.children, advanced);
+    const adv = advanced ? serializeAdvanced(n) : undefined;
+    if (adv !== undefined) out += adv;
+    else if (n.tag === "br") out += "<br>";
     else if (n.tag === "hr") out += "<hr>";
     else if (n.tag === "ul") out += `<ul>${inner()}</ul>`;
     else if (n.tag === "ol") {
@@ -290,12 +334,71 @@ function isBlank(html: string): boolean {
   );
 }
 
+/** Which subset to keep: `advanced` adds tables, quotes, code, subscript / superscript and checklists. */
+export interface RichTextOptions {
+  advanced?: boolean;
+}
+
 /** Cleans editor HTML for storage: only the allowed subset, "" when there is no text. */
-export function sanitizeRichText(html: string | null | undefined): string {
+export function sanitizeRichText(html: string | null | undefined, options: RichTextOptions = {}): string {
   if (!html) return "";
   // Trailing empty lines (the editor keeps one after a heading or rule) print as blank space.
-  const clean = serialize(parseHtml(html).children).replace(/(?:<p(?: style="[^"]*")?>(?:<br>)?<\/p>)+$/, "");
+  const clean = serialize(parseHtml(html).children, Boolean(options.advanced)).replace(/(?:<p(?: style="[^"]*")?>(?:<br>)?<\/p>)+$/, "");
   return isBlank(clean) ? "" : clean;
+}
+
+/** Plain lines as a bulleted list (daily updates saved before they were rich text). */
+export function richListHtml(lines: string[]): string {
+  const items = lines.filter((l) => l.trim());
+  return items.length ? `<ul>${items.map((l) => `<li><p>${escapeHtml(l.trim())}</p></li>`).join("")}</ul>` : "";
+}
+
+const LINE_BLOCKS = new Set(["p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "ul", "ol", "blockquote", "table", "hr"]);
+
+/**
+ * The text of clean rich HTML as lines, for plain-text uses (reports, exports): one per paragraph, heading, list item
+ * and line break, one per line of code, and one per table row with its cells joined by " | ". Checklist items start
+ * with ☑ or ☐.
+ */
+export function richTextLines(html: string): string[] {
+  const lines: string[] = [];
+  let buf = "";
+  let prefix = "";
+  const push = (text: string) => {
+    const t = text.replace(/\s+/g, " ").trim();
+    if (!t) return;
+    lines.push(prefix + t);
+    prefix = "";
+  };
+  const flush = () => {
+    push(buf);
+    buf = "";
+  };
+  const spaced = (nodes: Node[]): string => nodes.map((n) => (typeof n === "string" ? n : ` ${spaced(n.children)} `)).join("");
+  const walk = (nodes: Node[]) => {
+    for (const n of nodes) {
+      if (typeof n === "string") buf += n;
+      else if (n.tag === "br") flush();
+      else if (n.tag === "tr") {
+        flush();
+        const cells = n.children.filter(isEl).filter((c) => c.tag === "td" || c.tag === "th");
+        const texts = cells.map((c) => spaced(c.children).replace(/\s+/g, " ").trim());
+        while (texts.length && !texts[texts.length - 1]) texts.pop();
+        if (texts.length) push(texts.join(" | "));
+      } else if (n.tag === "pre") {
+        flush();
+        for (const line of rawText(n.children).split("\n")) push(line);
+      } else if (LINE_BLOCKS.has(n.tag)) {
+        flush();
+        if (n.tag === "li" && n.attrs["data-type"] === "taskItem") prefix = n.attrs["data-checked"] === "true" ? "☑ " : "☐ ";
+        walk(n.children);
+        flush();
+      } else walk(n.children);
+    }
+  };
+  walk(parseHtml(html).children);
+  flush();
+  return lines;
 }
 
 /** Stored values from before rich text are plain text: one paragraph per line. */

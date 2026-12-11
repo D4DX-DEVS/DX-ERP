@@ -1,0 +1,1 @@
+ALTER TABLE `dailyupdates` ADD `notes` text;

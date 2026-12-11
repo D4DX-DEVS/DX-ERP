@@ -111,8 +111,9 @@ export const TimesheetEntry = sqliteTable(
 export type ITimesheetEntry = typeof TimesheetEntry.$inferSelect;
 
 /**
- * One person's daily update for one project on one day: the points they worked on. A day's update spans
- * several rows (one per project); saving the day replaces its rows. Writes must trim each point.
+ * One person's daily update for one project on one day. A day's update spans several rows (one per project); saving
+ * the day replaces its rows. `notes` is the rich-text update (clean HTML, advanced subset); `points` is its plain text,
+ * one trimmed line per point, for reports and exports. Updates saved before rich text have points only.
  */
 export const DailyUpdate = sqliteTable(
   "dailyupdates",
@@ -124,6 +125,7 @@ export const DailyUpdate = sqliteTable(
     points: json<string[]>()
       .notNull()
       .$defaultFn(() => []),
+    notes: text(),
     ...timestamps(),
   },
   (t) => [

@@ -7,11 +7,12 @@ export interface DayUpdate {
   key: string;
   date: string;
   person?: { name: string; photo?: string };
-  projects: { id: string; label: string; points: string[] }[];
+  /** `html`: the project's update, already cleaned (`sanitizeRichText` with `advanced`). */
+  projects: { id: string; label: string; html: string }[];
   updatedAt: Date;
 }
 
-/** One person's update for one day: each project with its points. */
+/** One person's update for one day: each project with its update. */
 export function DayUpdateCard({ update, action }: { update: DayUpdate; action?: ReactNode }) {
   const day = fmtDate(update.date, "EEE, d MMM yyyy");
   return (
@@ -37,13 +38,7 @@ export function DayUpdateCard({ update, action }: { update: DayUpdate; action?: 
         {update.projects.map((p) => (
           <div key={p.id} className="min-w-0">
             <div className="text-[13px] font-semibold break-words text-brand-700">{p.label}</div>
-            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-ink-2 marker:text-subtle">
-              {p.points.map((point, i) => (
-                <li key={i} className="break-words whitespace-pre-wrap">
-                  {point}
-                </li>
-              ))}
-            </ul>
+            <div className="rich-text mt-1 text-sm text-ink-2" dangerouslySetInnerHTML={{ __html: p.html }} />
           </div>
         ))}
       </div>
