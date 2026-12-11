@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowLeft, ArrowRight, Check, Plus, Trash2 } from "lucide-react";
 import { ActionForm, Field, FormActions, FormGrid, SubmitButton, useFormState } from "@/components/ui/form";
@@ -79,6 +80,8 @@ export interface AmcFormData {
   taxOptions: AmcTaxOption[];
   supportOptions: SupportOptions;
   showCosts: boolean;
+  /** Can open the cost catalog to add items (`amc.catalog`). */
+  canManageCatalog: boolean;
   minMarginPercent: number;
 }
 
@@ -242,6 +245,14 @@ export function AmcForm({ initial, data }: { initial: AmcFormInitial; data: AmcF
   };
   const priced = priceAmc(pricingInput);
   const rows = clientPriceRows(pricingInput, priced, termLabel(pricingInput.termMonths || 12));
+  // How "Maintenance & support" and the cost are worked out, in words, so the starting figures make sense.
+  const months = pricingInput.termMonths || 12;
+  const hours = n(support.includedHours);
+  const supportHow = support.pricing === "fixed" ? `${inr(n(support.fixedMonthly))} a month` : `${hours} hrs a month × ${inr(n(support.hourlyRate))}`;
+  const servicesInFee = round2(priced.bundledFee - priced.supportPrice);
+  const bundleHow = [priced.supportPrice > 0 ? `Support: ${supportHow} × ${months} months` : "", servicesInFee > 0 ? `Services: ${inr(servicesInFee, true)}` : ""].filter(Boolean);
+  const servicesCost = round2(priced.costTotal - priced.supportCost);
+  const costHow = [priced.supportCost > 0 ? `Team time: ${hours} hrs a month × ${inr(n(support.costPerHour))} × ${months} months` : "", servicesCost > 0 ? `Services: ${inr(servicesCost, true)}` : ""].filter(Boolean);
   const clientProjects = data.projects.filter((p) => p.client === client);
   const projectValue = clientProjects.filter((p) => projects.includes(p.id)).reduce((s, p) => s + (p.budget ?? 0), 0);
   const usesUsd = lines.some((l) => l.costCurrency === "USD");
@@ -442,28 +453,47 @@ export function AmcForm({ initial, data }: { initial: AmcFormInitial; data: AmcF
               </p>
             )}
             <div className="flex flex-col gap-2 sm:flex-row">
-              <Select
-                aria-label="Add from catalog"
-                value={pick}
-                onChange={(e) => {
-                  addFromCatalog(e.target.value);
-                  setPick("");
-                }}
-                className="min-w-0 flex-1"
-              >
-                <option value="">Add from the cost catalog…</option>
-                {data.catalog.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.category} · {c.name}
-                  </option>
-                ))}
-              </Select>
+              {data.catalog.length > 0 ? (
+                <Select
+                  aria-label="Add from catalog"
+                  value={pick}
+                  onChange={(e) => {
+                    addFromCatalog(e.target.value);
+                    setPick("");
+                  }}
+                  className="min-w-0 flex-1"
+                >
+                  <option value="">Add from the cost catalog…</option>
+                  {data.catalog.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.category} · {c.name}
+                    </option>
+                  ))}
+                </Select>
+              ) : (
+                <p className="min-w-0 flex-1 rounded-xl border border-dashed border-line px-3.5 py-2.5 text-[13px] leading-relaxed text-ink-2">
+                  <strong className="text-ink">The cost catalog is empty.</strong> Hosting, domains, email and licences are set up once in the cost catalog, with what D4DX pays and the
+                  markup, and then show up here for every AMC.{" "}
+                  {data.canManageCatalog ? (
+                    <Link href="/amc/catalog" target="_blank" className="font-medium text-brand-600 hover:underline">
+                      Open the cost catalog
+                    </Link>
+                  ) : (
+                    "Ask finance to add them."
+                  )}{" "}
+                  For now, use Custom item.
+                </p>
+              )}
               <Button variant="secondary" onClick={addCustom} icon={<Plus className="size-4" aria-hidden />}>
                 Custom item
               </Button>
             </div>
             <ErrorText name="lines" />
-            {lines.length === 0 && <p className="text-sm text-muted">No items yet. Pick one from the catalog above, add your own, or go to the next step if the AMC is support only.</p>}
+            {lines.length === 0 && (
+              <p className="text-sm text-muted">
+                No items yet. {data.catalog.length > 0 ? "Pick one from the catalog above, add your own," : "Add your own"} or go to the next step if the AMC is support only.
+              </p>
+            )}
             {lines.map((l, i) => {
               const f = priced.lines[i];
               return (
@@ -665,15 +695,28 @@ export function AmcForm({ initial, data }: { initial: AmcFormInitial; data: AmcF
           <Card>
             <CardHeader title="Price" subtitle={`${termLabel(pricingInput.termMonths || 12)} · billed ${BILLING_LABEL[billing].toLowerCase()}`} />
             <CardBody className="flex flex-col gap-1.5 text-sm">
-              {rows.map((r, i) => (
-                <div key={i} className="flex justify-between gap-3">
-                  <span className="min-w-0 text-ink-2">
-                    {r.label}
-                    <span className="block text-xs text-muted">{r.detail}</span>
-                  </span>
-                  <span className="tabular">{inr(r.amount, true)}</span>
-                </div>
-              ))}
+              {rows.map((r, i) => {
+                // The first row is "Maintenance & support" whenever the bundled fee is above zero.
+                const bundle = i === 0 && priced.bundledFee > 0;
+                return (
+                  <div key={i} className="flex justify-between gap-3">
+                    <span className="min-w-0 text-ink-2">
+                      {r.label}
+                      {(bundle ? bundleHow : [r.detail]).map((d) => (
+                        <span key={d} className="block text-xs text-muted">
+                          {d}
+                        </span>
+                      ))}
+                      {bundle && priced.supportPrice > 0 && step !== 2 && (
+                        <button type="button" onClick={() => goTo(2)} className="text-xs font-medium text-brand-600 hover:underline">
+                          Change support hours or rate
+                        </button>
+                      )}
+                    </span>
+                    <span className="tabular">{inr(r.amount, true)}</span>
+                  </div>
+                );
+              })}
               {priced.discount > 0 && (
                 <div className="flex justify-between gap-3 text-ink-2">
                   <span>Discount ({n(discount)}%)</span>
@@ -711,7 +754,14 @@ export function AmcForm({ initial, data }: { initial: AmcFormInitial; data: AmcF
               <CardHeader title="Margin" subtitle="Internal" />
               <CardBody className="flex flex-col gap-1.5 text-sm">
                 <div className="flex justify-between gap-3 text-ink-2">
-                  <span>Cost</span>
+                  <span className="min-w-0">
+                    Cost
+                    {costHow.map((d) => (
+                      <span key={d} className="block text-xs text-muted">
+                        {d}
+                      </span>
+                    ))}
+                  </span>
                   <span className="tabular">{inr(priced.costTotal, true)}</span>
                 </div>
                 {priced.contingency > 0 && (

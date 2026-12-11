@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import Link from "next/link";
 import { ActionForm, Field } from "@/components/ui/form";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import type { AmcSettings } from "@/lib/config-defaults";
@@ -19,7 +20,7 @@ function Num({ name, label, value, hint, max, step = "1" }: { name: keyof AmcSet
   );
 }
 
-function Lines({ name, label, value, hint }: { name: keyof AmcSettings; label: string; value: string[]; hint?: string }) {
+function Lines({ name, label, value, hint }: { name: keyof AmcSettings; label: string; value: string[]; hint?: ReactNode }) {
   return (
     <Field label={label} name={name} hint={hint ?? "One per line."}>
       <Textarea id={name} name={name} rows={6} defaultValue={value.join("\n")} />
@@ -40,7 +41,20 @@ export function AmcDefaultsForm({ amc }: { amc: AmcSettings }) {
           <Num name="minMarginPercent" label="Minimum margin %" value={amc.minMarginPercent} max={100} step="0.01" hint="Lower margins need approval before sending." />
         </CGrid>
         <div className="mt-4">
-          <Lines name="categories" label="Cost catalog categories" value={amc.categories} />
+          <Lines
+            name="categories"
+            label="Cost catalog categories"
+            value={amc.categories}
+            hint={
+              <>
+                One per line. These are only the group names. The items themselves (hosting, domains, email…), with their costs, are added in{" "}
+                <Link href="/amc/catalog" className="font-medium text-brand-600 hover:underline">
+                  AMC → Cost catalog
+                </Link>
+                .
+              </>
+            }
+          />
         </div>
       </SettingsCard>
 
@@ -74,7 +88,7 @@ export function AmcDefaultsForm({ amc }: { amc: AmcSettings }) {
         </CGrid>
       </SettingsCard>
 
-      <SettingsCard title="Default support coverage" description="What a new AMC starts with when it is not built from a package. Uses the lists as last saved.">
+      <SettingsCard title="Default support coverage" description="What a new AMC starts with when it is not built from a package, and so its starting price: included hours × hourly rate × the term. Uses the lists as last saved.">
         <SupportEditor value={support} onChange={setSupport} options={options} showCosts />
         <SaveRow />
       </SettingsCard>

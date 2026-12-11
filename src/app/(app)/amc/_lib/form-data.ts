@@ -57,6 +57,7 @@ export async function amcFormData(user: CurrentUser, settings: AppSettings, fxRa
     taxOptions: amcTaxOptions(settings.taxes),
     supportOptions: supportOptions(settings),
     showCosts,
+    canManageCatalog: can(user, "amc.catalog"),
     minMarginPercent: settings.amc.minMarginPercent,
   };
 }
