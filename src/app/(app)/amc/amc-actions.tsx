@@ -2,43 +2,15 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Copy, ExternalLink, FileSignature, Link2, Pencil, Send, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { Check, Download, FileCheck2, FileSignature, Pencil, Trash2 } from "lucide-react";
 import { ActionButton, ReasonAction } from "@/components/ui/actions";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { Button, ButtonLink, buttonClass } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { FileUpload } from "@/components/ui/file-upload";
 import { ActionForm, Field, FormActions, FormGrid, SubmitButton } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import type { AmcStatus } from "@/lib/models/amc";
-import { acceptSignedCopy, amcShareLink, approveMargin, createInvoiceNow, deleteAmc, rejectAmc, sendAmc, startNegotiation, terminateAmc } from "./actions";
-
-function LinkDialog({ url, onClose }: { url: string | null; onClose: () => void }) {
-  return (
-    <Dialog open={url !== null} onOpenChange={(o) => !o && onClose()} title="Client link" description="The client reviews the AMC and its documents here and can accept it online. The link works for 30 days; copy a fresh one any time.">
-      <div className="flex flex-col gap-3">
-        <Input readOnly value={url ?? ""} aria-label="Client link" onFocus={(e) => e.target.select()} />
-        <div className="flex flex-wrap justify-end gap-2">
-          <a href={url ?? "#"} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 text-sm font-medium text-brand-600 hover:underline">
-            <ExternalLink className="size-4" aria-hidden />
-            Open
-          </a>
-          <Button
-            icon={<Copy className="size-4" aria-hidden />}
-            onClick={() =>
-              void navigator.clipboard.writeText(url ?? "").then(
-                () => toast.success("Link copied"),
-                () => toast.error("Could not copy. Select the link and copy it instead."),
-              )
-            }
-          >
-            Copy link
-          </Button>
-        </div>
-      </div>
-    </Dialog>
-  );
-}
+import { acceptSignedCopy, approveMargin, createInvoiceNow, deleteAmc, rejectAmc, sendAmc, startNegotiation, terminateAmc } from "./actions";
 
 function SignedCopyDialog({ id, today }: { id: string; today: string }) {
   const [open, setOpen] = useState(false);
@@ -47,7 +19,7 @@ function SignedCopyDialog({ id, today }: { id: string; today: string }) {
       open={open}
       onOpenChange={setOpen}
       title="Record signed copy"
-      description="For a client who signed the sent documents instead of accepting online. The AMC is accepted and its contract created."
+      description="When the client returns the signed AMC: upload a scan of it. The AMC is accepted and its contract created."
       trigger={
         <Button variant="success" icon={<FileSignature className="size-4" aria-hidden />}>
           Record signed copy
@@ -85,6 +57,7 @@ export function AmcActions({
   id,
   status,
   neverSent,
+  pdfFinal,
   canManage,
   canApprove,
   needsMarginApproval,
@@ -93,13 +66,14 @@ export function AmcActions({
   id: string;
   status: AmcStatus;
   neverSent: boolean;
+  /** The current version is finalised, so its PDF is final (otherwise it prints marked DRAFT). */
+  pdfFinal: boolean;
   canManage: boolean;
   canApprove: boolean;
   needsMarginApproval: boolean;
   today: string;
 }) {
   const router = useRouter();
-  const [link, setLink] = useState<string | null>(null);
   const editable = status === "draft" || status === "sent" || status === "negotiation";
   const decidable = status === "sent" || status === "negotiation";
   return (
@@ -133,7 +107,7 @@ export function AmcActions({
         <ReasonAction
           action={(note) => approveMargin(id, note)}
           title="Approve the margin"
-          description="The margin is below the minimum. Approving lets this version be sent; any later edit needs a new approval."
+          description="The margin is below the minimum. Approving lets this version be finalised; any later edit needs a new approval."
           label="Note"
           required={false}
           placeholder="Optional: why the lower margin is acceptable"
@@ -159,25 +133,25 @@ export function AmcActions({
           trigger={<Button variant="danger-outline">Reject</Button>}
         />
       )}
-      {canManage && !neverSent && ["sent", "negotiation", "accepted", "active"].includes(status) && (
-        <ActionButton variant="secondary" icon={<Link2 className="size-4" aria-hidden />} action={() => amcShareLink(id)} successMessage={false} onSuccess={(d) => setLink(d.url)}>
-          Client link
-        </ActionButton>
-      )}
+      <a href={`/api/pdf/amc/${id}/contract`} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary")}>
+        <Download className="size-4" aria-hidden />
+        {pdfFinal ? "Download PDF" : "Draft PDF"}
+      </a>
       {canManage && status === "sent" && <SignedCopyDialog id={id} today={today} />}
       {canManage && (status === "draft" || status === "negotiation") && (
         <ActionButton
-          icon={<Send className="size-4" aria-hidden />}
+          icon={<FileCheck2 className="size-4" aria-hidden />}
           action={() => sendAmc(id)}
-          successMessage="Sent"
-          onSuccess={(d) => setLink(d.url)}
-          confirm={needsMarginApproval ? "The margin still needs approval: sending will be refused until it is approved." : "Freeze the chosen documents as they read now and mark this version as sent? You'll get a link to share with the client."}
-          confirmTitle="Send to client"
+          confirm={
+            needsMarginApproval
+              ? "The margin still needs approval: finalising will be refused until it is approved."
+              : "Make this version final? The PDF loses its DRAFT mark and gets the company seal and signature, ready to print and give to the client. Any later edit becomes a new version."
+          }
+          confirmTitle="Finalise for client"
         >
-          Send to client
+          Finalise for client
         </ActionButton>
       )}
-      <LinkDialog url={link} onClose={() => setLink(null)} />
       {canManage && (status === "accepted" || status === "active") && (
         <ReasonAction
           action={(reason) => terminateAmc(id, reason)}

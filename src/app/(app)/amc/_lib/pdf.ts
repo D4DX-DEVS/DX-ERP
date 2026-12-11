@@ -9,7 +9,7 @@ import { pdfResponse } from "@/lib/pdf/base";
 import { getSettings } from "@/lib/settings";
 import { fmtDate } from "@/lib/time";
 import { isObjectId } from "@/lib/validation";
-import { renderAmcDocuments } from "./documents";
+import { AMC_DOC, currentVersionSent, renderAmcDocuments, storedContract } from "./documents";
 
 /** A document sent with an AMC, frozen at the version the client saw. */
 export async function storedDocument(amc: IAmc, docId: string) {
@@ -23,11 +23,12 @@ export async function storedDocument(amc: IAmc, docId: string) {
 }
 
 /**
- * PDF of one AMC document. `doc` is a stored document id (as sent, with both signatures) or, for a preview before
- * sending, a chosen template id (rendered now and marked draft).
+ * PDF of one AMC document. `doc` is a stored document id (as finalised, with both signatures), `AMC_DOC` for the
+ * AMC's own document (its frozen copy once the current version is finalised, else rendered now and marked draft) or,
+ * for a preview before finalising, a chosen template id (rendered now and marked draft).
  */
 export async function amcPdfResponse(amc: IAmc, doc: string, allowPreview: boolean): Promise<Response | null> {
-  const stored = await storedDocument(amc, doc);
+  const stored = doc === AMC_DOC ? await storedContract(amc) : await storedDocument(amc, doc);
   let title: string;
   let blocks: DocBlock[];
   let version: number;
@@ -41,7 +42,8 @@ export async function amcPdfResponse(amc: IAmc, doc: string, allowPreview: boole
     if (!rendered) return null;
     ({ title, blocks } = rendered);
     version = amc.version;
-    draft = true;
+    // AMCs finalised before the AMC's own document existed have no frozen copy: their current version is final.
+    draft = doc === AMC_DOC ? !(await currentVersionSent(amc)) : true;
   }
   const settings = await getSettings();
   const [client] = await db().select({ name: Client.name }).from(Client).where(eq(Client._id, amc.client)).limit(1);

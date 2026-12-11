@@ -1,10 +1,11 @@
 import "server-only";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { AppSettings } from "@/lib/config-defaults";
 import { db } from "@/lib/db";
 import type { DocContext, DocTable } from "@/lib/documents/placeholders";
 import { renderTemplate } from "@/lib/documents/render";
 import { inr } from "@/lib/format";
+import { STARTER_CLAUSES } from "@/lib/documents/starters";
 import { AmcDocument, Client, DocClause, DocTemplate, Project, type IAmc } from "@/lib/models";
 import type { DocBlock } from "@/lib/models/amc";
 import { rupeesInWords } from "@/lib/payroll/words";
@@ -13,7 +14,7 @@ import { getSettings } from "@/lib/settings";
 import { inList } from "@/lib/sql";
 import { fmtDate, todayKey } from "@/lib/time";
 import { pricedOf, termLabel } from "./content";
-import { BILLING_LABEL, CHARGING_LABEL, SYSTEM_KIND_LABEL } from "./pricing";
+import { BILLING_LABEL, CHARGING_LABEL, FREQUENCY_LABEL, SYSTEM_KIND_LABEL } from "./pricing";
 import { taxesLabel } from "./taxes";
 
 const amountFmt = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -135,39 +136,174 @@ export function amcContext(amc: IAmc, client: ClientInfo | undefined, projects: 
 }
 
 export interface RenderedDocument {
-  template: string;
+  /** Empty for the AMC's own document. */
+  template: string | null;
   templateVersion: number;
   title: string;
   blocks: DocBlock[];
 }
 
+/** The PDF route's name for the AMC's own document (instead of a stored document or template id). */
+export const AMC_DOC = "contract";
+export const AMC_DOC_TITLE = "Annual Maintenance Contract";
+
 /**
- * The AMC's chosen documents, rendered now from the published templates (or a per-AMC override) and the active
- * clauses. Templates archived or never published since they were chosen are skipped.
+ * The AMC's own document, written in the template language so it renders like any template. Extra tables, lists and
+ * flags (`doc.*`, `table.parties|summary|support`, `list.included`) are added by `contractBlocks`.
+ */
+const CONTRACT_BODY = [
+  "<p>This document sets out the Annual Maintenance Contract (AMC) between {{company.legalName}} and {{client.name}} for the maintenance and support of the systems described below.</p>",
+  "<p>{{table.parties}}</p>",
+  "<h2>Summary</h2>",
+  "<p>{{table.summary}}</p>",
+  "<p>{{#if doc.systems}}</p><h2>Systems covered</h2><p>{{table.systems}}</p><p>{{/if}}</p>",
+  "<h2>What the AMC fee covers</h2>",
+  "<p>{{list.included}}</p>",
+  "<p>{{#if doc.services}}</p><p><strong>Support services</strong></p><p>{{list.services}}</p><p>{{/if}}</p>",
+  "<p>{{#if doc.maintenance}}</p><p><strong>Preventive maintenance</strong></p><p>{{list.maintenance}}</p><p>{{/if}}</p>",
+  "<p>{{#if amc.hasActuals}}</p><p><strong>Charged separately</strong></p><p>These are billed at actuals or paid by the client directly, and are not part of the AMC fee.</p><p>{{table.actuals}}</p><p>{{/if}}</p>",
+  "<p>{{#if doc.exclusions}}</p><h2>Not covered</h2><p>{{list.exclusions}}</p><p>{{/if}}</p>",
+  "<h2>Support and response times</h2>",
+  "<p>{{table.support}}</p>",
+  "<p>{{#if doc.severities}}</p><p>{{table.severities}}</p><p>Response time is how quickly the team starts work on a request; resolution time is the target for fixing it or giving a workaround.</p><p>{{/if}}</p>",
+  "<h2>Price</h2>",
+  "<p>{{table.price}}</p>",
+  "<p>Amount in words: {{amc.totalInWords}}</p>",
+  "<h2>Payment schedule</h2>",
+  "<p>{{table.schedule}}</p>",
+  "<p>Each instalment is invoiced on the date shown and is payable within {{amc.paymentTerms}} of the invoice date.{{#if amc.hasOneTime}} One-time charges are included in the first instalment.{{/if}}</p>",
+].join("");
+
+const CLOSING = "<p>By signing below, both parties agree to this AMC and its terms.</p>";
+
+/** Lines for one party in the parties table. */
+const party = (...lines: string[]) => lines.filter(Boolean).join("\n");
+
+/** Starter clauses first, in their intended order; others after them, oldest first. */
+const STARTER_ORDER = new Map(STARTER_CLAUSES.map((c, i) => [c.key, i]));
+
+/**
+ * The AMC's own document: parties, summary, systems, what the fee covers, support and response times, price,
+ * payment schedule, then every active clause as its terms and conditions. Needs no templates.
+ */
+function contractBlocks(amc: IAmc, ctx: DocContext, clauses: { key: string; title: string; body: string; createdAt: Date }[]): DocBlock[] {
+  const { priced } = pricedOf(amc);
+  const sc = ctx.scalars;
+  const s = amc.support;
+  const open = ["draft", "sent", "negotiation"].includes(amc.status);
+  const included = amc.lines.flatMap((l, i) => (priced.lines[i].inFee ? [`${l.name} (${l.quantity} ${l.unit}, ${FREQUENCY_LABEL[l.frequency].toLowerCase()})`] : []));
+  const extraHours = s.pricing === "fixed" ? `${sc["support.hourlyRate"]} an hour beyond the included hours, with prior approval` : `${sc["support.hourlyRate"]} an hour, with prior approval`;
+  const doc: DocContext = {
+    scalars: sc,
+    lists: {
+      ...ctx.lists,
+      "list.included": [`Support and maintenance by the ${sc["company.name"]} team, as set out under Support and response times`, ...included],
+    },
+    tables: {
+      ...ctx.tables,
+      "table.parties": {
+        head: ["Service provider", "Client"],
+        rows: [
+          [
+            party(sc["company.legalName"], sc["company.address"], sc["company.gstin"] && `GSTIN ${sc["company.gstin"]}`, [sc["company.email"], sc["company.phone"]].filter(Boolean).join(" · ")),
+            party(sc["client.name"], sc["client.address"], sc["client.gstin"] && `GSTIN ${sc["client.gstin"]}`, sc["client.attention"] && `Attention: ${sc["client.attention"]}`),
+          ],
+        ],
+      },
+      "table.summary": {
+        head: [],
+        rows: [
+          ["Reference", `${amc.amcNo}, version ${amc.version}`],
+          ["Title", amc.title],
+          ["Term", `${sc["amc.startDate"]} to ${sc["amc.endDate"]} (${sc["amc.term"]})`],
+          ["Billing", `${BILLING_LABEL[amc.billingFrequency]} in advance, in ${amc.instalments.length} instalment${amc.instalments.length === 1 ? "" : "s"}`],
+          ["Payment", `Within ${sc["amc.paymentTerms"]} of each invoice`],
+          ["Total value", `${sc["amc.total"]} including GST`],
+          ["Renewal price increase", `Up to ${sc["amc.escalation"]}`],
+          ["Notice to end early", `${sc["amc.notice"]}, in writing`],
+          ["Third-party prices", sc["amc.vendorPriceChange"]],
+          ...(open && amc.validUntil ? [["Quotation valid until", sc["amc.validUntil"]]] : []),
+        ],
+      },
+      "table.support": {
+        head: [],
+        rows: [
+          ["Support hours", sc["support.window"]],
+          ...(s.holidays ? [["Holidays", s.holidays]] : []),
+          ...(s.channels.length ? [["How to raise a request", s.channels.join(", ")]] : []),
+          [
+            "Included support",
+            `${s.includedHours} hours a month${s.pricing === "fixed" ? ` for a fixed fee of ${sc["support.monthlyFee"]} a month` : ""}. ${sc["support.carryForward"]}`,
+          ],
+          ["Extra hours", extraHours],
+          ...(s.uptime ? [["Uptime commitment", s.uptime]] : []),
+          ["On-site visits", sc["support.onsiteVisits"]],
+          ...(s.serviceCredits ? [["Service credits", s.serviceCredits]] : []),
+        ],
+      },
+    },
+    flags: {
+      ...ctx.flags,
+      "doc.systems": amc.systems.length > 0,
+      "doc.services": s.services.length > 0,
+      "doc.maintenance": s.maintenance.length > 0,
+      "doc.exclusions": s.exclusions.length > 0,
+      "doc.severities": s.severities.length > 0,
+    },
+  };
+
+  const blocks = renderTemplate(CONTRACT_BODY, doc, new Map());
+  const shown = new Set(blocks.flatMap((b) => (b.type === "table" ? [b.key] : [])));
+  const ordered = [...clauses].sort(
+    (a, b) => (STARTER_ORDER.get(a.key) ?? Infinity) - (STARTER_ORDER.get(b.key) ?? Infinity) || a.createdAt.getTime() - b.createdAt.getTime() || a.title.localeCompare(b.title),
+  );
+  // A clause that repeats a table already printed above (such as the response times) leaves it out.
+  const terms = ordered.flatMap((c) => renderTemplate(c.body, doc, new Map())).filter((b) => b.type !== "table" || !shown.has(b.key));
+  return [...blocks, ...(terms.length ? [{ type: "html" as const, html: "<h2>Terms and conditions</h2>" }, ...terms] : []), ...renderTemplate(CLOSING, doc, new Map())];
+}
+
+/**
+ * The AMC's own document (unless `only` names a template) and its chosen extra documents, rendered now from the
+ * published templates (or a per-AMC override) and the active clauses. Templates archived or never published since
+ * they were chosen are skipped. `only` = one template id, or `AMC_DOC` for the AMC's own document.
  */
 export async function renderAmcDocuments(amc: IAmc, only?: string): Promise<RenderedDocument[]> {
+  const withContract = !only || only === AMC_DOC;
   const choices = amc.documents.filter((d) => !only || d.template === only);
-  if (!choices.length) return [];
+  if (!choices.length && !withContract) return [];
   const [settings, [client], projects, templates, clauses] = await Promise.all([
     getSettings(),
     db().select().from(Client).where(eq(Client._id, amc.client)).limit(1),
     amc.projects.length ? db().select({ title: Project.title, projectNo: Project.projectNo }).from(Project).where(inList(Project._id, amc.projects)) : [],
-    db()
-      .select({ id: DocTemplate._id, name: DocTemplate.name, body: DocTemplate.body, version: DocTemplate.version, status: DocTemplate.status })
-      .from(DocTemplate)
-      .where(inList(DocTemplate._id, choices.map((d) => d.template))),
-    db().select({ key: DocClause.key, body: DocClause.body }).from(DocClause).where(eq(DocClause.active, true)),
+    choices.length
+      ? db()
+          .select({ id: DocTemplate._id, name: DocTemplate.name, body: DocTemplate.body, version: DocTemplate.version, status: DocTemplate.status })
+          .from(DocTemplate)
+          .where(inList(DocTemplate._id, choices.map((d) => d.template)))
+      : [],
+    db().select({ key: DocClause.key, title: DocClause.title, body: DocClause.body, createdAt: DocClause.createdAt }).from(DocClause).where(eq(DocClause.active, true)),
   ]);
   const ctx = amcContext(amc, client, projects, settings.company);
   const clauseMap = new Map(clauses.map((c) => [c.key, c.body]));
-  return choices.flatMap((d) => {
+  const docs = choices.flatMap((d) => {
     const t = templates.find((x) => x.id === d.template);
     if (!t || t.status !== "active" || !t.version) return [];
     return [{ template: t.id, templateVersion: t.version, title: t.name, blocks: renderTemplate(d.bodyOverride || t.body, ctx, clauseMap) }];
   });
+  return withContract ? [{ template: null, templateVersion: 0, title: AMC_DOC_TITLE, blocks: contractBlocks(amc, ctx, clauses) }, ...docs] : docs;
 }
 
-/** Whether the AMC's current version reached the client (its documents were frozen when it was sent). */
+/** The AMC's own document as frozen when its current version was finalised, if it was. */
+export async function storedContract(amc: IAmc) {
+  const [d] = await db()
+    .select()
+    .from(AmcDocument)
+    .where(and(eq(AmcDocument.amc, amc._id), eq(AmcDocument.amcVersion, amc.version), isNull(AmcDocument.template)))
+    .limit(1);
+  return d;
+}
+
+/** Whether the AMC's current version reached the client (its documents were frozen when it was finalised). */
 export async function currentVersionSent(amc: IAmc): Promise<boolean> {
   if (!amc.sentAt) return false;
   const [doc] = await db()

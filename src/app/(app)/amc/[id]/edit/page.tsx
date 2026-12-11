@@ -27,7 +27,7 @@ export default async function EditAmcPage({ params }: { params: Promise<{ id: st
         <Card>
           <EmptyState
             title={`This AMC is ${statusLabel("amc", amc.status).toLowerCase()}`}
-            description="Only draft, sent or negotiation AMCs can be edited."
+            description="Only AMCs that are not yet accepted can be edited."
             action={<ButtonLink href={`/amc/${id}`}>Back to AMC</ButtonLink>}
           />
         </Card>

@@ -129,7 +129,7 @@ const STEPS = [
   { title: "Services and costs", text: "The running services those systems need, such as hosting, domains, email and licences. Skip this step if the AMC is support only." },
   { title: "Support", text: "What the D4DX team provides, whether or not the client uses it: hours, response times and the work included." },
   { title: "Price and terms", text: "When it starts, how long it runs, how often it is invoiced and the contract terms." },
-  { title: "Documents", text: "Choose what the client receives, then save. You can check every document before anything is sent." },
+  { title: "Documents", text: "The AMC PDF is always made. Tick any extra documents to print with it, then save. You can check the PDF before it is final." },
 ] as const;
 
 /** Step that holds a field, so a server error opens the step where it can be fixed. */
@@ -379,7 +379,7 @@ export function AmcForm({ initial, data }: { initial: AmcFormInitial; data: AmcF
               <Field label="Account manager" name="owner" hint="The client’s main contact at D4DX. They get the reminders.">
                 <PeoplePicker name="owner" options={data.people} defaultValue={initial.owner || null} placeholder="Choose a person" />
               </Field>
-              <Field label="Quotation valid until" name="validUntil" hint="After this date the client can no longer accept it online.">
+              <Field label="Quotation valid until" name="validUntil" hint="The price holds until this date. After it, set a new date before finalising.">
                 <Input id="validUntil" name="validUntil" type="date" defaultValue={initial.validUntil} />
               </Field>
               <Field label="Linked projects" name="projects" className="sm:col-span-2" hint="The projects this AMC looks after. For reference only.">
@@ -647,9 +647,9 @@ export function AmcForm({ initial, data }: { initial: AmcFormInitial; data: AmcF
 
           <Section index={4} step={step}>
             {data.templates.length === 0 ? (
-              <p className="text-sm text-muted">No documents are published yet. Someone who manages Document templates must publish the quotation and agreement first; you can still save this AMC as a draft.</p>
+              <p className="text-sm text-muted">No extra documents are published, and none are needed: the AMC PDF already has the price, support, payment schedule and your terms and conditions.</p>
             ) : (
-              <Field label="Send these documents" name="documents">
+              <Field label="Extra documents to print with the AMC (optional)" name="documents" hint="The AMC PDF already has everything; tick one only if the client needs it as a separate document.">
                 <div className="flex flex-col gap-2">
                   {data.templates.map((t) => (
                     <Checkbox key={t.id} label={t.name} checked={documents.includes(t.id)} onChange={(e) => setDocuments(e.target.checked ? [...documents, t.id] : documents.filter((x) => x !== t.id))} />
@@ -662,7 +662,7 @@ export function AmcForm({ initial, data }: { initial: AmcFormInitial; data: AmcF
                 <Input id="revisionNote" name="revisionNote" maxLength={500} placeholder="e.g. Reduced support hours to 6 per month" />
               </Field>
             )}
-            {!initial.id && <p className="text-[13px] text-ink-2">Saving keeps it as a draft. Nothing goes to the client until you click Send to client on the next page.</p>}
+            {!initial.id && <p className="text-[13px] text-ink-2">Saving keeps it as a draft. On the next page, check the Draft PDF, then click Finalise for client.</p>}
           </Section>
 
           <div className="flex flex-col gap-2">
@@ -779,7 +779,7 @@ export function AmcForm({ initial, data }: { initial: AmcFormInitial; data: AmcF
                 {belowMargin && (
                   <p className="flex items-start gap-1.5 text-xs text-danger">
                     <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-                    Below the {data.minMarginPercent}% minimum: needs approval before it is sent.
+                    Below the {data.minMarginPercent}% minimum: needs approval before it is finalised.
                   </p>
                 )}
                 {projectValue > 0 && priced.annualFee > 0 && (

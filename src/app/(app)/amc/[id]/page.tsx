@@ -21,6 +21,7 @@ import { AmcActions, InstalmentInvoiceButton } from "../amc-actions";
 import { AmcGuide } from "../_components/amc-guide";
 import { pageAmc } from "../_lib/access";
 import { pricedOf, termLabel } from "../_lib/content";
+import { currentVersionSent } from "../_lib/documents";
 import { BILLING_LABEL, CHARGING_LABEL, FREQUENCY_LABEL, SYSTEM_KIND_LABEL } from "../_lib/pricing";
 import { taxesLabel } from "../_lib/taxes";
 
@@ -31,7 +32,7 @@ const HISTORY_TITLES: Record<string, string> = {
   edited: "Edited",
   revised: "Revised",
   margin_approved: "Margin approved",
-  sent: "Sent to client",
+  sent: "Finalised for the client",
   negotiation: "Moved to negotiation",
   accepted: "Accepted by the client",
   activated: "Started",
@@ -75,7 +76,7 @@ export default async function AmcPage({ params, searchParams }: { params: Promis
   const tab: Tab = ["documents", "schedule", "history"].includes(requested) || (requested === "costing" && canCosts) ? requested : "overview";
 
   const invoiceIds = amc.instalments.flatMap((i) => (i.invoice ? [i.invoice] : []));
-  const [settings, client, projects, contract, invoices, names, sentDocs] = await Promise.all([
+  const [settings, client, projects, contract, invoices, names, sentDocs, pdfFinal] = await Promise.all([
     getSettings(),
     db().select({ _id: Client._id, name: Client.name, clientNo: Client.clientNo }).from(Client).where(eq(Client._id, amc.client)).limit(1).then((r) => r[0]),
     amc.projects.length ? db().select({ _id: Project._id, name: Project.title, projectNo: Project.projectNo }).from(Project).where(inList(Project._id, amc.projects)) : [],
@@ -90,6 +91,7 @@ export default async function AmcPage({ params, searchParams }: { params: Promis
           .orderBy(desc(AmcDocument.amcVersion), desc(AmcDocument.createdAt))
           .limit(100)
       : [],
+    currentVersionSent(amc),
   ]);
   const invoiceById = new Map(invoices.map((i) => [i._id, i]));
   const { priced, rows } = pricedOf(amc);
@@ -130,7 +132,7 @@ export default async function AmcPage({ params, searchParams }: { params: Promis
             <Tag tone="gray">v{amc.version}</Tag>
           </span>
         }
-        actions={<AmcActions id={id} status={amc.status} neverSent={!amc.sentAt} canManage={canManage} canApprove={canApprove} needsMarginApproval={needsMarginApproval} today={todayKey()} />}
+        actions={<AmcActions id={id} status={amc.status} neverSent={!amc.sentAt} pdfFinal={pdfFinal} canManage={canManage} canApprove={canApprove} needsMarginApproval={needsMarginApproval} today={todayKey()} />}
       />
 
       <AmcGuide amc={amc} clientName={client?.name ?? "the client"} today={todayKey()} needsApproval={needsMarginApproval} canApprove={canApprove} leadDays={settings.amc.invoiceLeadDays} />
@@ -140,8 +142,8 @@ export default async function AmcPage({ params, searchParams }: { params: Promis
           {amc.marginApprovedAt
             ? `Approved by ${amc.marginApprovedByName ?? "an approver"} on ${fmtDateTime(amc.marginApprovedAt)}.`
             : canApprove
-              ? "Approve the margin before it is sent, or revise the prices."
-              : "Someone with AMC approval access must approve it before it is sent."}
+              ? "Approve the margin before it is finalised, or revise the prices."
+              : "Someone with AMC approval access must approve it before it is finalised."}
         </Alert>
       )}
       {amc.status === "terminated" && amc.decisionNote && <Alert tone="info" title="Terminated.">{amc.decisionNote}</Alert>}
@@ -310,7 +312,7 @@ export default async function AmcPage({ params, searchParams }: { params: Promis
                         },
                       ]
                     : []),
-                  ...(amc.sentAt ? [{ label: "Sent", value: fmtDateTime(amc.sentAt) }] : []),
+                  ...(amc.sentAt ? [{ label: "Finalised", value: fmtDateTime(amc.sentAt) }] : []),
                   { label: "Created by", value: names.get(amc.createdBy ?? "") ?? "—" },
                 ]}
               />
@@ -322,10 +324,10 @@ export default async function AmcPage({ params, searchParams }: { params: Promis
       {tab === "documents" && (
         <div className="grid items-start gap-4 lg:grid-cols-2">
           <Card>
-            <CardHeader title="Sent documents" subtitle="Frozen when sent: later template edits never change them." />
+            <CardHeader title="Final documents" subtitle="Frozen when finalised: later edits to templates or clauses never change them." />
             <CardBody>
               {sentDocs.length === 0 ? (
-                <p className="text-sm text-muted">Nothing sent yet.</p>
+                <p className="text-sm text-muted">Nothing finalised yet. Until then, Draft PDF shows the AMC as it reads now.</p>
               ) : (
                 <ul className="flex flex-col gap-2 text-sm">
                   {sentDocs.map((d) => (
@@ -333,7 +335,8 @@ export default async function AmcPage({ params, searchParams }: { params: Promis
                       <span className="min-w-0">
                         <span className="font-medium text-ink">{d.title}</span>
                         <span className="block text-xs text-muted">
-                          AMC v{d.amcVersion} · template v{d.templateVersion} · {fmtDateTime(d.createdAt)}
+                          AMC v{d.amcVersion}
+                          {d.templateVersion ? ` · template v${d.templateVersion}` : ""} · {fmtDateTime(d.createdAt)}
                         </span>
                       </span>
                       <a href={`/api/pdf/amc/${id}/${d._id}`} target="_blank" rel="noopener noreferrer" className="flex shrink-0 items-center gap-1.5 font-medium text-brand-600 hover:underline">
@@ -347,10 +350,10 @@ export default async function AmcPage({ params, searchParams }: { params: Promis
             </CardBody>
           </Card>
           <Card>
-            <CardHeader title="Chosen templates" subtitle={["draft", "negotiation"].includes(amc.status) ? "Preview how they read with this AMC's details." : "Edit the AMC to change them."} />
+            <CardHeader title="Extra documents" subtitle={["draft", "negotiation"].includes(amc.status) ? "Printed alongside the AMC. Preview how they read with its details." : "Edit the AMC to change them."} />
             <CardBody>
               {amc.documents.length === 0 ? (
-                <p className="text-sm text-muted">No documents chosen. Edit the AMC to add published templates.</p>
+                <p className="text-sm text-muted">None. The AMC PDF already has everything; extra documents, such as a separate quotation, are optional.</p>
               ) : (
                 <ul className="flex flex-col gap-2 text-sm">
                   {amc.documents.map((d) => (

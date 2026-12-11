@@ -278,7 +278,7 @@ export async function startNegotiation(id: string): Promise<ActionResult<null>> 
       .set({ status: "negotiation", history: jsonPush(Amc.history, historyEntry(user, "negotiation")) })
       .where(and(eq(Amc._id, id), eq(Amc.status, "sent")))
       .returning({ id: Amc._id });
-    if (!done.length) throw new ActionError("Only a sent AMC can move to negotiation.");
+    if (!done.length) throw new ActionError("Only an AMC that is with the client can move to negotiation.");
     await audit(user, { action: "status", entity: "amc", entityId: id, ref: amc.amcNo, summary: `${amc.amcNo} moved to negotiation` });
     return null;
   }, "Moved to negotiation");
@@ -294,7 +294,7 @@ export async function rejectAmc(id: string, reason: string): Promise<ActionResul
       .set({ status: "rejected", decidedAt: new Date(), decisionNote: note, history: jsonPush(Amc.history, historyEntry(user, "rejected", { note })) })
       .where(and(eq(Amc._id, id), inList(Amc.status, ["sent", "negotiation"])))
       .returning({ id: Amc._id });
-    if (!done.length) throw new ActionError("Only a sent or negotiation AMC can be rejected.");
+    if (!done.length) throw new ActionError("Only an AMC with the client or in negotiation can be rejected.");
     await audit(user, { action: "reject", entity: "amc", entityId: id, ref: amc.amcNo, summary: `${amc.amcNo} rejected by the client` });
     return null;
   }, "Marked rejected");
@@ -324,21 +324,21 @@ export async function terminateAmc(id: string, reason: string): Promise<ActionRe
 }
 
 /**
- * Sends the current version: checks the margin approval and validity, freezes the chosen documents as they read now
- * and returns the link where the client reviews and accepts it.
+ * Finalises the current version for the client: checks the margin approval and validity and freezes the AMC's own
+ * document and any extra documents as they read now, so the printed PDF never changes. Also returns the online
+ * review link (not offered in the app at present: AMCs are printed and signed on paper).
  */
 export async function sendAmc(id: string): Promise<ActionResult<{ url: string }>> {
   return runAction(async () => {
     const user = await actionPermission("amc.manage");
     const amc = await actionAmc(user, id);
-    if (amc.status !== "draft" && amc.status !== "negotiation") throw new ActionError("Only a draft or negotiation AMC can be sent.");
+    if (amc.status !== "draft" && amc.status !== "negotiation") throw new ActionError("Only a draft or negotiation AMC can be finalised.");
     const settings = await getSettings();
     if (amc.marginPercent < settings.amc.minMarginPercent && !amc.marginApprovedAt) {
-      throw new ActionError("The margin is below the minimum and needs approval before the AMC is sent.");
+      throw new ActionError("The margin is below the minimum and needs approval before the AMC is finalised.");
     }
     if (amc.validUntil && amc.validUntil < todayKey()) throw new ActionError("The quotation validity date has passed. Edit the AMC and set a later date.");
     const rendered = await renderAmcDocuments(amc);
-    if (!rendered.length) throw new ActionError("Choose at least one published document to send with the AMC.");
 
     const [claimed] = await db()
       .update(Amc)
@@ -347,7 +347,7 @@ export async function sendAmc(id: string): Promise<ActionResult<{ url: string }>
       .returning({ id: Amc._id });
     if (!claimed) throw new ActionError("Someone else changed this AMC. Reload and try again.");
     try {
-      // Sending the same version again (after negotiation without edits) replaces its documents.
+      // Finalising the same version again (after negotiation without edits) replaces its documents.
       await db().delete(AmcDocument).where(and(eq(AmcDocument.amc, id), eq(AmcDocument.amcVersion, amc.version)));
       await db()
         .insert(AmcDocument)
@@ -356,9 +356,9 @@ export async function sendAmc(id: string): Promise<ActionResult<{ url: string }>
       await db().update(Amc).set({ status: amc.status, sentAt: amc.sentAt, history: amc.history }).where(eq(Amc._id, id));
       throw error;
     }
-    await audit(user, { action: "submit", entity: "amc", entityId: id, ref: amc.amcNo, summary: `Sent ${amc.amcNo} v${amc.version} to the client` });
+    await audit(user, { action: "submit", entity: "amc", entityId: id, ref: amc.amcNo, summary: `Finalised ${amc.amcNo} v${amc.version} for the client` });
     return { url: amcShareUrl(id) };
-  }, "Sent. Share the link with the client.");
+  }, "Finalised. Download the PDF to print it.");
 }
 
 /** The client's review-and-accept link for a sent AMC (valid for 30 days from today). */
@@ -384,7 +384,7 @@ export async function acceptSignedCopy(id: string, input: Record<string, unknown
     const user = await actionPermission("amc.manage");
     const data = parse(signedCopySchema, input);
     const amc = await actionAmc(user, id);
-    if (amc.status !== "sent") throw new ActionError("Only a sent AMC can be accepted. Send the revised version first.");
+    if (amc.status !== "sent") throw new ActionError("Only an AMC that is with the client can be accepted. Finalise the revised version first.");
     if (data.signedOn > todayKey()) throw new ActionError("The signing date cannot be in the future.", { signedOn: "Not in the future" });
     const [file] = await resolveFileRefs(user, data.attachments);
     if (!file) throw new ActionError("Upload the signed copy.", { attachments: "Upload the signed copy" });

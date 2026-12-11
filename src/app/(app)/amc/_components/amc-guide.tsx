@@ -9,7 +9,7 @@ import { addDays, fmtDate } from "@/lib/time";
  * Never mentions margins or costs (it is shown to everyone who can open the AMC).
  */
 
-const STEPS = ["Prepare", "Sent to client", "Accepted", "Running"] as const;
+const STEPS = ["Prepare", "With client", "Accepted", "Running"] as const;
 
 function stepOf(status: IAmc["status"]): { at: number; failed?: string } {
   switch (status) {
@@ -32,34 +32,35 @@ function stepOf(status: IAmc["status"]): { at: number; failed?: string } {
 interface Next {
   title: string;
   text: string;
-  link?: { href: string; label: string };
+  /** `newTab` for the PDF (a download, not a page in the app). */
+  link?: { href: string; label: string; newTab?: boolean };
 }
 
 function nextStep(a: AmcGuideProps): Next {
   const { amc, clientName, today } = a;
   const tab = (t: string) => `/amc/${amc._id}?tab=${t}`;
+  const pdf = (label: string) => ({ href: `/api/pdf/amc/${amc._id}/contract`, label, newTab: true });
   switch (amc.status) {
     case "draft":
-      if (!amc.documents.length)
-        return { title: "Choose the documents to send", text: "Click Edit and tick at least one template (such as the quotation) under Documents, then save.", link: { href: `/amc/${amc._id}/edit`, label: "Edit the AMC" } };
       if (a.needsApproval)
         return a.canApprove
-          ? { title: "Approve the price, then send it", text: "The price leaves less profit than the company minimum. Click Approve margin if that is acceptable, or Edit to change the prices." }
-          : { title: "Waiting for price approval", text: "The price leaves less profit than the company minimum, so a manager must approve it before it can be sent. You can still change the prices with Edit." };
+          ? { title: "Approve the price, then finalise it", text: "The price leaves less profit than the company minimum. Click Approve margin if that is acceptable, or Edit to change the prices." }
+          : { title: "Waiting for price approval", text: "The price leaves less profit than the company minimum, so a manager must approve it before it can be finalised. You can still change the prices with Edit." };
       return {
-        title: "Check it, then send it to the client",
-        text: "Look through the Documents tab to see exactly what the client will receive. When it is right, click Send to client: you get a link to share by email or WhatsApp, and the client can read and accept it online.",
-        link: { href: tab("documents"), label: "See the documents" },
+        title: "Check the PDF, then finalise it",
+        text: "Open the draft PDF to read the AMC exactly as the client will. When it is right, click Finalise for client: the PDF loses its DRAFT mark and gets the company seal and signature, ready to print and hand over.",
+        link: pdf("Open the draft PDF"),
       };
     case "sent":
       if (amc.validUntil && amc.validUntil < today)
-        return { title: "The quotation has expired", text: `It was valid until ${fmtDate(amc.validUntil)}. Click Edit, set a new “Quotation valid until” date, then send it again.` };
+        return { title: "The quotation has expired", text: `It was valid until ${fmtDate(amc.validUntil)}. Click Edit, set a new “Quotation valid until” date, then finalise it again.` };
       return {
-        title: `Waiting for ${clientName} to accept`,
-        text: `Share the client link if you have not already (Client link button). If they signed a paper copy instead, click Record signed copy and attach it. If they ask for changes, click Edit and send the new version.${amc.validUntil ? ` The quotation is valid until ${fmtDate(amc.validUntil)}.` : ""}`,
+        title: `Give the AMC to ${clientName} to sign`,
+        text: `Download the PDF, print it and hand it over. When the signed copy comes back, click Record signed copy and upload a scan of it. If they ask for changes, click Edit and finalise the new version.${amc.validUntil ? ` The quotation is valid until ${fmtDate(amc.validUntil)}.` : ""}`,
+        link: pdf("Download the PDF"),
       };
     case "negotiation":
-      return { title: "Make the changes the client asked for", text: "Click Edit to change prices, services or terms, then Send to client again. Every earlier version is kept in History." };
+      return { title: "Make the changes the client asked for", text: "Click Edit to change prices, services or terms, then Finalise for client again. Every earlier version is kept in History." };
     case "accepted":
       return {
         title: `Starts on ${fmtDate(amc.startDate)}`,
@@ -87,7 +88,7 @@ function nextStep(a: AmcGuideProps): Next {
 }
 
 export interface AmcGuideProps {
-  amc: Pick<IAmc, "_id" | "status" | "documents" | "validUntil" | "startDate" | "endDate" | "acceptance" | "instalments">;
+  amc: Pick<IAmc, "_id" | "status" | "validUntil" | "startDate" | "endDate" | "acceptance" | "instalments">;
   clientName: string;
   today: string;
   needsApproval: boolean;
@@ -135,12 +136,18 @@ export function AmcGuide(props: AmcGuideProps) {
             {next.title}
           </p>
           <p className="text-ink-2">{next.text}</p>
-          {next.link && (
-            <Link href={next.link.href} className="mt-1 inline-flex items-center gap-1 font-semibold text-brand-600 hover:text-brand-800">
-              {next.link.label}
-              <ArrowRight className="size-3.5" aria-hidden />
-            </Link>
-          )}
+          {next.link &&
+            (next.link.newTab ? (
+              <a href={next.link.href} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex items-center gap-1 font-semibold text-brand-600 hover:text-brand-800">
+                {next.link.label}
+                <ArrowRight className="size-3.5" aria-hidden />
+              </a>
+            ) : (
+              <Link href={next.link.href} className="mt-1 inline-flex items-center gap-1 font-semibold text-brand-600 hover:text-brand-800">
+                {next.link.label}
+                <ArrowRight className="size-3.5" aria-hidden />
+              </Link>
+            ))}
         </div>
       </div>
     </section>

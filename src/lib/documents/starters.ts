@@ -44,12 +44,12 @@ export const STARTER_CLAUSES: { key: string; title: string; body: string }[] = [
 export const STARTER_TEMPLATES: { name: string; defaultForAmc: boolean; body: string }[] = [
   {
     name: "AMC Quotation",
-    defaultForAmc: true,
+    defaultForAmc: false,
     body: `<h2>Annual Maintenance Contract – Quotation</h2><p>To: {{client.name}}<br>Attention: {{client.attention}}</p><p>Reference: {{amc.number}} (version {{amc.version}}) · Valid until {{amc.validUntil}}</p><p>Thank you for the opportunity. This quotation covers maintenance and support for the systems below from {{amc.startDate}} to {{amc.endDate}} ({{amc.term}}).</p><h3>Systems covered</h3><p>{{table.systems}}</p><h3>What is included</h3><p>{{list.services}}</p><h3>Preventive maintenance</h3><p>{{list.maintenance}}</p><h3>Price</h3><p>{{table.price}}</p><p>Total: <strong>{{amc.total}}</strong> ({{amc.totalInWords}}), invoiced {{amc.billing}}.</p><p>{{#if amc.hasActuals}}</p><h3>Billed separately</h3><p>{{table.actuals}}</p><p>{{/if}}</p><h3>Not covered</h3><p>{{list.exclusions}}</p><p>{{clause.payment}}</p><p>{{clause.sla}}</p><p>To accept, sign below or use the acceptance link shared with this quotation.</p>`,
   },
   {
     name: "AMC Agreement",
-    defaultForAmc: true,
+    defaultForAmc: false,
     body: `<h2>Annual Maintenance Agreement</h2><p>This agreement is between {{company.legalName}}, {{company.address}} ("{{company.name}}"), and {{client.name}}, {{client.address}} ("the client"), for AMC {{amc.number}}.</p><h3>Scope</h3><p>{{company.name}} will maintain and support the following systems:</p><p>{{table.systems}}</p><p>Services included:</p><p>{{list.services}}</p><p>Not covered:</p><p>{{list.exclusions}}</p><h3>Fees and schedule</h3><p>The AMC fee is {{amc.fee}} plus GST, {{amc.total}} in total, invoiced as follows:</p><p>{{table.schedule}}</p><p>{{amc.vendorPriceChange}}</p><p>{{clause.payment}}</p><p>{{clause.sla}}</p><p>{{clause.confidentiality}}</p><p>{{clause.privacy}}</p><p>{{clause.liability}}</p><p>{{clause.refund}}</p><p>{{clause.termination}}</p><p>Signed for and on behalf of both parties on the dates below.</p>`,
   },
 ];

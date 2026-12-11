@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { Plus } from "lucide-react";
-import { and, asc, count, desc, eq, gt, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, sql, type SQL } from "drizzle-orm";
 import { can, requirePagePermission } from "@/lib/auth/session";
 import { db } from "@/lib/db";
-import { Amc, AmcCatalogItem, AmcPackage, Client, DocTemplate, type AmcStatus } from "@/lib/models";
+import { Amc, AmcCatalogItem, AmcPackage, Client, DocClause, type AmcStatus } from "@/lib/models";
 import { idParam, pageParam, PAGE_SIZE, param, sortParam, type SearchParams, type SortChoices } from "@/lib/query";
 import { inList, nocase, searchAny } from "@/lib/sql";
 import { inr, inrCompact } from "@/lib/format";
@@ -79,7 +79,7 @@ export default async function AmcListPage({ searchParams }: { searchParams: Prom
     Promise.all([
       db().$count(AmcCatalogItem, eq(AmcCatalogItem.active, true)),
       db().$count(AmcPackage, eq(AmcPackage.active, true)),
-      db().$count(DocTemplate, and(eq(DocTemplate.status, "active"), gt(DocTemplate.version, 0))),
+      db().$count(DocClause, eq(DocClause.active, true)),
     ]),
   ]);
   const clientNames = new Map(clients.map((c) => [c._id, c.name]));
@@ -99,7 +99,7 @@ export default async function AmcListPage({ searchParams }: { searchParams: Prom
   const drafts = stat(["draft"]);
   const filtered = Boolean(q || status || clientId);
 
-  const [catalogItems, packages, publishedTemplates] = setup;
+  const [catalogItems, packages, activeClauses] = setup;
   const anyAmc = byStatus.some((b) => b.n > 0);
   const steps: SetupStep[] = [
     {
@@ -118,15 +118,15 @@ export default async function AmcListPage({ searchParams }: { searchParams: Prom
       action: "Open packages",
     },
     {
-      title: "Publish the client documents",
-      text: "The quotation and agreement the client receives. Add the starter set, read it through, then click Publish.",
-      done: publishedTemplates > 0,
-      href: can(user, "documents.templates") ? "/documents" : undefined,
-      action: "Open templates",
+      title: "Add your terms and conditions",
+      text: "Printed at the end of every AMC PDF: payment, termination, liability and so on. Add the starter set, then read it through and adapt it.",
+      done: activeClauses > 0,
+      href: can(user, "documents.templates") ? "/documents?tab=clauses" : undefined,
+      action: "Open the clause library",
     },
     {
       title: "Prepare your first AMC",
-      text: "Pick the client, add services and support, check the price, then send it to the client to accept online.",
+      text: "Pick the client, add services and support, check the price, then finalise it and print the PDF for the client to sign.",
       done: anyAmc,
       href: can(user, "amc.manage") ? "/amc/new" : undefined,
       action: "New AMC",

@@ -1310,19 +1310,32 @@ it today:
 
 **15.9 AMC Workflow and Statuses**
 
-AMCs shall use the following statuses: Draft, Sent, Negotiation,
-Accepted, Rejected, Active, Expiring, Renewed, Lapsed, and Terminated.
+AMCs shall use the following statuses: Draft, With client (shown as
+"Sent" in earlier drafts), Negotiation, Accepted, Rejected, Active,
+Expiring, Renewed, Lapsed, and Terminated.
 
 The system shall:
 
-- Require approval before sending when an AMC's margin is below the
+- Produce a complete AMC document as a PDF from the AMC itself, with no
+  template set-up: parties, summary, systems covered, what the fee
+  covers, support and response times, price, payment schedule, the
+  active clauses from the clause library as terms and conditions, and
+  signature spaces for both parties. Until the AMC is finalised the PDF
+  is marked as a draft.
+
+- Finalise an AMC for the client, which freezes its PDF (and any extra
+  template documents) for that version. AMCs are printed and handed to
+  the client to sign.
+
+- Require approval before finalising when an AMC's margin is below the
   configured minimum.
 
 - Keep a revision history of AMC quotations, with a snapshot of each
-  version sent.
+  version finalised.
 
-- Record client acceptance, either online through a secure share link or
-  by uploading the signed agreement.
+- Record client acceptance by uploading the signed copy. (Online
+  acceptance through a secure share link is built but not offered in
+  the app.)
 
 - On acceptance, create the AMC contract record, link it to the client
   and projects, and create the billing schedule without duplicate data
@@ -2041,8 +2054,8 @@ confirm:
 20. Whether support requests will be logged in the ERP in the first AMC
     release or handled outside it.
 
-21. Whether clients will accept AMCs online through a share link, by a
-    signed copy, or both.
+21. Decided: clients accept AMCs by signing a printed copy; online
+    acceptance is not offered for now.
 
 22. Legal review of the base clauses and policy templates before they
     are first used.

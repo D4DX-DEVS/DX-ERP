@@ -49,25 +49,38 @@ function clientSide(b: BrandedDoc, y: number, s: ClientSignature): void {
   doc.text("Signature & seal", x, y + 28.5);
 }
 
+/** The last heading of an HTML block, when nothing but white space follows it. */
+const HEADING_AT_END = /<h([1-3])\b[^>]*>(?:(?!<\/h\1>)[\s\S])*<\/h\1>\s*$/i;
+
 /** A client document: letterhead, the rendered blocks, then both parties' signatures. */
 export function documentPdf(input: DocumentPdfInput): BrandedDoc {
   const b = createDoc({ title: input.title, company: input.company, meta: input.meta, subtitle: input.draft ? "DRAFT" : undefined });
   let y = b.y;
-  for (const block of input.blocks) {
+  const signed = Boolean(input.signature && !input.draft);
+  input.blocks.forEach((block, i) => {
+    const next = input.blocks[i + 1];
     if (block.type === "html") {
-      y = richParagraphs(b, block.html, y) + 1;
-      continue;
+      // A heading right before a table moves to the next page with it rather than being left at the foot of a page.
+      const tail = next?.type === "table" ? HEADING_AT_END.exec(block.html) : null;
+      const body = tail ? block.html.slice(0, tail.index) : block.html;
+      // The closing words stay on the page with the signatures.
+      if (signed && !next) y = ensureSpace(b, y, 50);
+      if (body.trim()) y = richParagraphs(b, body, y) + 1;
+      if (tail) y = richParagraphs(b, tail[0], ensureSpace(b, y, 40)) + 1;
+      return;
     }
     y = ensureSpace(b, y, 18);
+    // A table without a header is a label / value list: muted labels in a fixed-width first column.
+    const labels = block.head.length === 0;
     y =
       table(b, {
         startY: y - 3,
-        head: [block.head],
+        head: labels ? undefined : [block.head],
         body: block.rows,
-        columnStyles: Object.fromEntries((block.align ?? []).map((a, i) => [i, { halign: a }])),
+        columnStyles: labels ? { 0: { cellWidth: 48, textColor: PDF_COLORS.muted } } : Object.fromEntries((block.align ?? []).map((a, i) => [i, { halign: a }])),
       }) + 8;
-  }
-  if (input.signature && !input.draft) {
+  });
+  if (input.signature && signed) {
     y = ensureSpace(b, y + 4, 36);
     clientSide(b, y, input.signature);
     signatureBlock(b, y - 4, input.company.legalName || input.company.name, input.signature.images);

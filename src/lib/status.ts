@@ -100,7 +100,7 @@ export const STATUS: Record<string, Vocab> = {
   },
   amc: {
     draft: ["Draft", "gray"],
-    sent: ["Sent", "blue"],
+    sent: ["With client", "blue"],
     negotiation: ["Negotiation", "amber"],
     accepted: ["Accepted", "purple"],
     rejected: ["Rejected", "red"],
