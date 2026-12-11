@@ -20,6 +20,8 @@ import { Asset, Notification, Announcement, LearningResource, Review } from "./o
 import { ProjectVault, VaultItem, VaultEvent, Credential } from "./vault";
 import { Resignation, CertificateRequest } from "./exit";
 import { IdCard } from "./idcard";
+import { AmcCatalogItem, AmcPackage, Amc, AmcDocument } from "./amc";
+import { DocTemplate, DocClause } from "./documents";
 
 /**
  * Business tables included in backups / restores. Sessions, login attempts, job locks and
@@ -66,6 +68,12 @@ export const BACKUP_TABLES = {
   Payment,
   Expense,
   Bill,
+  AmcCatalogItem,
+  AmcPackage,
+  Amc,
+  AmcDocument,
+  DocTemplate,
+  DocClause,
   Asset,
   Notification,
   Announcement,

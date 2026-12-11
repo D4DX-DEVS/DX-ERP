@@ -64,8 +64,9 @@ export async function proxy(request: NextRequest) {
     return response;
   };
 
-  // Sign-in, and the office QR attendance screen (authenticated by its own link token + device cookie).
-  if (pathname === "/login" || pathname.startsWith("/login/") || pathname.startsWith("/kiosk/")) {
+  // Sign-in, the office QR attendance screen (authenticated by its own link token + device cookie) and client share
+  // pages (authenticated by their signed link token).
+  if (pathname === "/login" || pathname.startsWith("/login/") || pathname.startsWith("/kiosk/") || pathname.startsWith("/share/")) {
     return withCsp(NextResponse.next({ request: { headers: requestHeaders } }));
   }
   const claims = await verifyToken(request.cookies.get(SESSION_COOKIE)?.value).catch(() => null);

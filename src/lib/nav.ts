@@ -16,6 +16,8 @@ export type NavIcon =
   | "crm"
   | "proposals"
   | "contracts"
+  | "amc"
+  | "templates"
   | "invoices"
   | "expenses"
   | "payroll"
@@ -99,6 +101,8 @@ export function buildNav({ user, isManager, isMentor, badges }: NavContext): Nav
   if (can(user, "crm.view")) sales.push(item("crm", "Leads & clients", "/crm", "crm"));
   if (can(user, "proposals.view")) sales.push(item("proposals", "Proposals", "/proposals", "proposals"));
   if (can(user, "contracts.view")) sales.push(item("contracts", "Contracts", "/contracts", "contracts"));
+  if (can(user, "amc.view")) sales.push(item("amc", "AMC", "/amc", "amc"));
+  if (can(user, "documents.templates")) sales.push(item("templates", "Document templates", "/documents", "templates"));
   if (sales.length) sections.push({ label: "Sales", items: sales });
 
   const finance: NavItem[] = [];

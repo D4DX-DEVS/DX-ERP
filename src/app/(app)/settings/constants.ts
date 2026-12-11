@@ -21,6 +21,7 @@ export const SECTIONS: SectionDef[] = [
   { key: "movement", label: "Movement & approval rules", description: "Movement categories, approval requirements and overdue rules.", permission: "settings.manage" },
   { key: "statuses", label: "Statuses & pipeline", description: "Project, task and employment statuses and CRM pipeline stages.", permission: "settings.manage" },
   { key: "lists", label: "Lists & categories", description: "Expense, asset, lead source and document categories.", permission: "settings.manage" },
+  { key: "amc", label: "AMC defaults", description: "Markup, minimum margin, AMC terms, support option lists and the default support coverage.", permission: "settings.manage" },
   { key: "numbering", label: "Numbering & templates", description: "Document numbering, taxes, payment terms and standard text.", permission: "settings.manage" },
   { key: "notifications", label: "Notifications", description: "In-app and email notifications and reminder timing.", permission: "settings.manage" },
   { key: "data", label: "Data & security", description: "Retention, automatic backups and sign-in session lengths.", permission: "settings.manage" },

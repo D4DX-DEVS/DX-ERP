@@ -159,8 +159,8 @@ export function PwaPrompt() {
 
   useEffect(start, []);
 
-  // The office QR screen runs unattended: never cover it.
-  if (pathname.startsWith("/kiosk/")) return null;
+  // The office QR screen runs unattended: never cover it. Client share pages are not for staff: no install prompt.
+  if (pathname.startsWith("/kiosk/") || pathname.startsWith("/share/")) return null;
 
   const mode = pwa.updateReady && !dismissed.update ? "update" : (pwa.canInstall || pwa.iosInstall) && !dismissed.install && !navigated ? "install" : null;
   const close = () => {

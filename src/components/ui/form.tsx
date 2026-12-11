@@ -48,6 +48,8 @@ export interface ActionFormProps<T> extends Omit<ComponentProps<"form">, "action
   /** Extra values merged into the submitted object (e.g. a record id). */
   values?: Record<string, unknown>;
   onSuccess?: (data: T) => void;
+  /** Called when the server rejects the input, with its field errors (e.g. to open the part of a form that holds them). */
+  onFieldErrors?: (errors: Record<string, string>) => void;
   successMessage?: string | false;
   /** Calls router.refresh() after success (default true). */
   refresh?: boolean;
@@ -59,6 +61,7 @@ export function ActionForm<T>({
   action,
   values,
   onSuccess,
+  onFieldErrors,
   successMessage = "Saved",
   refresh = true,
   resetOnSuccess = false,
@@ -101,6 +104,7 @@ export function ActionForm<T>({
             } else {
               setErrors(result.fieldErrors ?? {});
               toast.error(result.error);
+              if (result.fieldErrors) onFieldErrors?.(result.fieldErrors);
             }
           });
         }}

@@ -3,6 +3,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   Activity,
+  Amc,
   Client,
   Contract,
   Expense,
@@ -217,6 +218,15 @@ export async function canAccessFile(user: CurrentUser, file: IStoredFile): Promi
     }
     case "proposal":
       return can(user, "proposals.view");
+    case "amc": {
+      // Signed AMC copies: AMC viewers, limited for restricted clients like the client's own files.
+      if (!can(user, "amc.view")) return false;
+      const amc = id ? await one(db().select({ client: Amc.client, owner: Amc.owner, createdBy: Amc.createdBy }).from(Amc).where(eq(Amc._id, id)).limit(1)) : undefined;
+      if (!amc) return false;
+      const client = await one(db().select({ confidential: Client.confidential, owner: Client.owner }).from(Client).where(eq(Client._id, amc.client)).limit(1));
+      if (!client?.confidential) return true;
+      return can(user, "crm.confidential") || [client.owner, amc.owner, amc.createdBy].includes(user.id);
+    }
     case "client":
     case "lead":
     case "activity": {

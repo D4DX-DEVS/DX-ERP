@@ -98,6 +98,15 @@ export const STATUS: Record<string, Vocab> = {
     expired: ["Expired", "gray"],
     converted: ["Converted", "purple"],
   },
+  amc: {
+    draft: ["Draft", "gray"],
+    sent: ["Sent", "blue"],
+    negotiation: ["Negotiation", "amber"],
+    accepted: ["Accepted", "purple"],
+    rejected: ["Rejected", "red"],
+    active: ["Active", "green"],
+    terminated: ["Terminated", "gray"],
+  },
   contract: {
     draft: ["Draft", "gray"],
     active: ["Active", "green"],

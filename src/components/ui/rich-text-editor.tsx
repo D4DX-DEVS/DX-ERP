@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
+import { useEffect, useState, type ReactNode, type RefObject } from "react";
+import { EditorContent, useEditor, useEditorState, type AnyExtension, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { BackgroundColor, Color, FontFamily, FontSize, TextStyle } from "@tiptap/extension-text-style";
 import TextAlign from "@tiptap/extension-text-align";
@@ -45,7 +45,25 @@ type BlockKey = (typeof BLOCKS)[number]["key"];
  * alignment, lists, links, a horizontal rule and clear formatting. Posts its HTML as `name` ("" when empty); the server
  * cleans it with `sanitizeRichText` before storing it. `defaultValue` must already be clean HTML (`richTextHtml`).
  */
-export function RichTextEditor({ name, defaultValue = "", label, className }: { name: string; defaultValue?: string; label?: string; className?: string }) {
+export function RichTextEditor({
+  name,
+  defaultValue = "",
+  label,
+  className,
+  extensions = [],
+  editorRef,
+  onChange,
+}: {
+  name: string;
+  defaultValue?: string;
+  label?: string;
+  className?: string;
+  /** Extra TipTap extensions (read once, on first render). */
+  extensions?: AnyExtension[];
+  /** Receives the editor, for callers that insert content (e.g. the document template editor). */
+  editorRef?: RefObject<Editor | null>;
+  onChange?: (html: string) => void;
+}) {
   const [html, setHtml] = useState(defaultValue);
   const editor = useEditor({
     immediatelyRender: false,
@@ -63,6 +81,7 @@ export function RichTextEditor({ name, defaultValue = "", label, className }: { 
       FontFamily,
       FontSize,
       TextAlign.configure({ types: ["heading", "paragraph"] }),
+      ...extensions,
     ],
     content: defaultValue,
     editorProps: {
@@ -72,8 +91,15 @@ export function RichTextEditor({ name, defaultValue = "", label, className }: { 
         id: name,
       },
     },
-    onUpdate: ({ editor: e }) => setHtml(e.isEmpty ? "" : e.getHTML()),
+    onUpdate: ({ editor: e }) => {
+      const next = e.isEmpty ? "" : e.getHTML();
+      setHtml(next);
+      onChange?.(next);
+    },
   });
+  useEffect(() => {
+    if (editorRef) editorRef.current = editor;
+  }, [editor, editorRef]);
 
   return (
     <div

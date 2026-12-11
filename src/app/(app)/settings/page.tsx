@@ -15,6 +15,7 @@ import { getSettings } from "@/lib/settings";
 import { jsonLength } from "@/lib/sql";
 import { timeAgo, todayKey } from "@/lib/time";
 import { BackupPanel, type BackupRow } from "./backup-panel";
+import { AmcDefaultsForm } from "./amc-form";
 import { AttendanceCodesForm } from "./attendance-codes-form";
 import { KioskCard } from "./kiosk-card";
 import { EMPLOYMENT_CATEGORIES, PIPELINE_CATEGORIES, PROJECT_CATEGORIES, SECTIONS, TASK_CATEGORIES } from "./constants";
@@ -311,6 +312,9 @@ async function SectionBody({ section, sp, user }: { section: string; sp: SearchP
           <TemplatesForm key={stamp(settings.documents)} documents={settings.documents} />
         </>
       );
+
+    case "amc":
+      return <AmcDefaultsForm key={stamp(settings.amc)} amc={settings.amc} />;
 
     case "notifications":
       return <NotificationsForm key={stamp(settings.notifications)} notifications={settings.notifications} smtpConfigured={env.smtp.configured} />;

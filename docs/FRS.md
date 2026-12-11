@@ -80,7 +80,8 @@ The ERP shall include the following modules:
 
 12. Client Relationship Management (CRM).
 
-13. Proposals, Quotations, and Contracts.
+13. Proposals, Quotations, Contracts, and Annual Maintenance Contracts
+    (AMC).
 
 14. Finance and Accounts.
 
@@ -1053,7 +1054,7 @@ Authorized administrators may configure the stages.
 
 - Restrict sensitive client information.
 
-**15. Proposals, Quotations, and Contracts**
+**15. Proposals, Quotations, Contracts, and AMC**
 
 **15.1 Proposal Management**
 
@@ -1089,6 +1090,347 @@ The system shall support:
 
 Approved proposals shall be convertible into projects and related
 billing schedules, where applicable, without duplicate data entry.
+
+**15.4 Annual Maintenance Contracts (AMC)**
+
+An Annual Maintenance Contract (AMC) is a recurring agreement under which
+D4DX keeps a client's delivered systems running and supported for a fixed
+term. An AMC shall cover two parts:
+
+1.  **Recurring services** that the client's systems already use, such as
+    hosting, domains, SSL certificates, email, licences, and third-party
+    APIs.
+
+2.  **Support coverage**, such as bug fixes, security and dependency
+    updates, monitoring, backups, minor changes, and response
+    commitments, whether or not the client uses these services today.
+
+The system shall allow authorized users to:
+
+- Prepare an AMC for a new or existing client, linked to one or more
+  projects where applicable.
+
+- Record the systems covered by the AMC.
+
+- Build the AMC price from the cost catalog, the answers recorded during
+  preparation, and the support coverage.
+
+- Generate the AMC quotation, agreement, and annexures from document
+  templates (see 15.11).
+
+- Track the AMC through its term, billing, support usage, and renewal.
+
+**15.5 AMC Cost Catalog**
+
+The system shall maintain a configurable catalog of cost items used to
+price AMCs. Each item shall record:
+
+- Name and description.
+
+- Category: Infrastructure, Domains and Email, Third-Party Licences and
+  APIs, App Store and Platform Fees, Monitoring and Backups, Security,
+  Support and Maintenance, or a configured category.
+
+- Billing frequency: monthly, quarterly, half-yearly, annual, one-time,
+  or per use.
+
+- Unit, such as per server, per user, per GB, per hour, per site, or per
+  application.
+
+- Default cost to D4DX and its currency (INR or USD).
+
+- Default markup percentage or fixed selling price.
+
+- Charging method: included in the AMC fee, passed through with markup,
+  billed at actuals, or paid by the client directly to the vendor.
+
+- SAC code. GST is chosen once for each AMC (CGST + SGST, IGST, or
+  none), not per item.
+
+- Whether the item is mandatory, recommended, or optional.
+
+- Item-specific questions to ask when the item is added to an AMC (for
+  example, the number of mailboxes for an email service).
+
+- Active or inactive status.
+
+Changes to catalog prices shall not alter AMCs that have already been
+sent or accepted.
+
+Authorized users may define AMC packages (for example Basic, Standard,
+and Premium) that pre-select catalog items, included support hours, and
+service levels. A package shall only be a starting point: every AMC built
+from a package shall remain fully editable.
+
+**15.6 AMC Preparation**
+
+AMC preparation shall follow a guided form that records the following.
+
+*Client and covered systems*
+
+- Client, client contact persons, and linked projects.
+
+- Covered systems: websites, web applications, mobile applications,
+  servers, domains, and mailboxes, with their technology stack and
+  environments.
+
+- Account ownership for each service (client-owned or D4DX-owned) and
+  where its credentials are held.
+
+*Current recurring services and usage*
+
+- Each recurring service the client's systems use, with vendor, plan,
+  billing frequency, cost, and currency.
+
+- Usage that affects cost: traffic, storage, users, emails, SMS, API
+  calls, and transactions per month.
+
+- Expected growth during the AMC term.
+
+*Support coverage*
+
+- The support coverage described in 15.8.
+
+*Commercial terms*
+
+- AMC term, start date, and end date.
+
+- Payment frequency: monthly, quarterly, half-yearly, or annually in
+  advance.
+
+- Discount for upfront payment.
+
+- Price escalation percentage on renewal.
+
+- Treatment of vendor price changes during the term.
+
+- Late-payment terms and suspension of service for non-payment.
+
+- Notice period, termination, and refund terms.
+
+When a catalog item is added, its item-specific questions shall be shown
+and their answers used in the price calculation.
+
+**15.7 AMC Pricing**
+
+AMCs shall be priced in INR. The system shall calculate the AMC price as
+follows:
+
+1.  Convert USD costs to INR at the exchange rate recorded on the AMC.
+
+2.  Normalize every recurring cost to the AMC term (for a one-year term:
+    monthly × 12, quarterly × 4, half-yearly × 2). One-time costs shall be
+    shown separately and billed with the first instalment. Per-use items
+    shall always be billed at actuals.
+
+3.  Apply the markup to pass-through items.
+
+4.  Add the support retainer: included hours × hourly rate, or a fixed
+    package fee.
+
+5.  Add preventive maintenance and monitoring charges.
+
+6.  Add the contingency percentage, where configured.
+
+7.  Subtract discounts.
+
+8.  Add GST as chosen for the AMC. Tax shall be calculated per
+    instalment, each tax rounded separately as on the invoice, so that
+    the instalment invoices add up exactly to the quoted total.
+
+Items billed at actuals or paid by the client directly to the vendor
+shall be listed in the AMC for transparency but excluded from the fixed
+AMC fee.
+
+The system shall produce two views of the same AMC:
+
+- An internal costing sheet showing cost, markup, margin amount, and
+  margin percentage for each item and in total, visible only to
+  authorized roles.
+
+- A client-facing price summary showing selling prices only.
+
+The system shall warn when the overall margin falls below a configured
+minimum, and shall show the AMC fee as a percentage of the linked
+projects' value as a reference check.
+
+The AMC fee shall be split into instalments according to the payment
+frequency, with any rounding difference applied to the last instalment.
+
+**15.8 Support Coverage and Service Levels**
+
+An AMC shall record the support provided, whether or not the client uses
+it today:
+
+- Support window: business days and hours, or 24×7, and how holidays are
+  handled.
+
+- Support channels: email, phone, WhatsApp, or a support portal.
+
+- Severity levels (for example, P1 Critical to P4 Low), each with a
+  response time and a resolution target.
+
+- Uptime commitment, where offered.
+
+- Included support hours per month, whether unused hours carry forward,
+  and the hourly rate for additional hours.
+
+- Included services, selected from a configurable list, such as:
+
+  - Bug fixes.
+
+  - Security patches.
+
+  - Framework, operating system, and dependency updates.
+
+  - SSL certificate and domain renewals.
+
+  - Backups with periodic restore tests.
+
+  - Uptime and performance monitoring.
+
+  - Minor content or configuration changes, with a defined maximum effort
+    per change.
+
+  - Mobile application updates for new operating system versions and app
+    store policy changes.
+
+  - A monthly service report.
+
+- Preventive maintenance schedule, such as monthly health checks and
+  quarterly security reviews.
+
+- Exclusions, such as new features, redesigns, data entry, issues caused
+  by client or third-party changes, and hardware.
+
+- Named client contacts, the D4DX account manager, and on-site visits,
+  if any.
+
+- Service credits if service levels are missed, where offered.
+
+**15.9 AMC Workflow and Statuses**
+
+AMCs shall use the following statuses: Draft, Sent, Negotiation,
+Accepted, Rejected, Active, Expiring, Renewed, Lapsed, and Terminated.
+
+The system shall:
+
+- Require approval before sending when an AMC's margin is below the
+  configured minimum.
+
+- Keep a revision history of AMC quotations, with a snapshot of each
+  version sent.
+
+- Record client acceptance, either online through a secure share link or
+  by uploading the signed agreement.
+
+- On acceptance, create the AMC contract record, link it to the client
+  and projects, and create the billing schedule without duplicate data
+  entry.
+
+- Mark an AMC as Expiring within the configured reminder period before
+  its end date.
+
+- Prepare a renewal as a new AMC term, carrying forward its items and
+  applying the agreed price escalation, for review before it is sent.
+
+- Mark an AMC as Lapsed when its end date passes without renewal.
+
+- Record termination with date and reason, and stop future billing.
+
+**15.10 AMC Billing, Usage, and Profitability**
+
+The system shall:
+
+- Create a draft invoice for each instalment on its billing date for
+  Finance review.
+
+- Bill items charged at actuals, and support hours beyond the included
+  hours, as separate invoice lines or invoices, as configured.
+
+- Track support time recorded in timesheets against an AMC and compare
+  it with the included hours for each month.
+
+- Alert the account manager when support time reaches a configured share
+  of the included hours, and when it exceeds them.
+
+- Record support requests against an AMC with severity, reported time,
+  response time, and resolution time, and flag missed service levels.
+
+- Generate a monthly service report for the client from the recorded
+  work, using a document template.
+
+- Compare the AMC fee with the actual costs recorded against the AMC and
+  its projects (bills, expenses, and support time) to show AMC
+  profitability.
+
+**15.11 Client Document Templates**
+
+The system shall provide a template builder for documents shared with
+clients, including:
+
+- Proposals and quotations.
+
+- AMC quotations and AMC agreements.
+
+- Service Level Agreement schedule.
+
+- Scope of services and exclusions annexure.
+
+- Payment terms.
+
+- Change request policy.
+
+- Confidentiality and non-disclosure terms.
+
+- Data protection and privacy policy.
+
+- Cancellation and refund policy.
+
+- Renewal notices.
+
+- Monthly service reports.
+
+- Invoice terms and notes.
+
+Each template shall support:
+
+- Rich-text editing with headings and lists. Tables of ERP data (price
+  breakdown, payment schedule, covered systems, service levels, and items
+  billed at actuals) shall be inserted with a placeholder on a line of
+  its own and built from the record.
+
+- Placeholders filled from ERP records, such as client name and address,
+  AMC term, fees, payment schedule, included hours, service levels, and
+  company details.
+
+- A clause library of reusable clauses (such as payment, liability,
+  termination, confidentiality, governing law, and dispute resolution)
+  that can be used in several templates and updated in one place.
+
+- Conditional sections shown only when relevant, for example a mobile
+  application section only when the AMC covers a mobile application.
+
+- Company letterhead, logo, seal, and authorized signature.
+
+- Preview with sample data before publishing.
+
+- Versions: templates shall be drafted, published, and archived. Each
+  generated document shall keep a copy of the template version and data
+  it was produced from, so that later template changes never alter a
+  document already sent or signed.
+
+- Changes to a single generated document before it is sent, without
+  changing the template. Such changes shall be recorded.
+
+- PDF generation and sharing through a secure link.
+
+Only authorized roles shall create, edit, or publish templates and
+clauses, and these changes shall be recorded in the audit trail.
+
+This builder covers client-facing documents. A general builder for
+custom modules, fields, or workflows is outside the scope of this
+release.
 
 **16. Finance and Accounts**
 
@@ -1206,6 +1548,9 @@ The system shall provide in-app notifications for:
 
 - Proposal and contract expiry.
 
+- AMC renewals, instalment billing dates, support-hour limits, and missed
+  service levels.
+
 - Invoice due dates and overdue payments.
 
 - Payroll approvals.
@@ -1275,6 +1620,8 @@ authorized access.
 - Outstanding receivables.
 
 - Expenses and project profitability estimates.
+
+- Active AMCs, renewals due, support-hour usage, and AMC profitability.
 
 Reports shall support date filters, relevant organizational filters, and
 authorized exports to Excel, CSV, or PDF.
@@ -1367,6 +1714,11 @@ The Super Admin shall be able to configure:
 - CRM pipeline stages.
 
 - Invoice numbering and document templates.
+
+- Client document templates and the clause library (see 15.11).
+
+- AMC cost catalog, AMC packages, support service levels, default
+  markups, contingency, minimum margin, and hourly rates.
 
 - Notification settings.
 
@@ -1489,6 +1841,15 @@ Intern registration → Supervisor assignment → Learning objectives → Task
 allocation → Work submission → Supervisor review → Progress evaluation →
 Internship completion.
 
+**24.9 Annual Maintenance Contract**
+
+Client and covered systems → Recurring services and usage → Support
+coverage and service levels → Costing sheet and margin check → Approval
+where required → AMC quotation and agreement from templates → Client
+acceptance → AMC activation and billing schedule → Instalment invoicing →
+Support work against included hours → Monthly service report → Renewal
+reminder → Renewal with price review, or lapse.
+
 **25. Implementation Priorities**
 
 **Phase 1 --- Core ERP**
@@ -1538,6 +1899,20 @@ Internship completion.
 - Accounting integrations.
 
 - Optional mobile application or progressive web app.
+
+**Phase 4 --- AMC and Client Documents**
+
+- Client document templates and clause library.
+
+- AMC cost catalog and packages.
+
+- AMC preparation, pricing, and costing sheet.
+
+- AMC acceptance, contract creation, and instalment billing.
+
+- Support-hour tracking, service levels, and monthly service reports.
+
+- AMC renewals and profitability reports.
 
 The final implementation phases shall be confirmed after effort
 estimation and management approval.
@@ -1597,6 +1972,22 @@ The ERP shall be considered ready for acceptance when:
 
 23. User documentation and deployment handover are completed.
 
+24. AMC prices calculated by the system match approved test cases,
+    including currency conversion, markup, contingency, discounts, and
+    taxes.
+
+25. Internal costs and margins are visible only to authorized roles and
+    never appear in client documents.
+
+26. Accepted AMCs create their contract and billing schedule, and
+    instalment invoices are drafted on their billing dates.
+
+27. Support time is tracked against included hours, and alerts are
+    raised at the configured limits.
+
+28. Documents already sent or signed remain unchanged after their
+    template is edited.
+
 **27. Items Requiring Management Confirmation**
 
 Before final development estimation and implementation, management shall
@@ -1634,6 +2025,27 @@ confirm:
 14. Internship review and completion procedures.
 
 15. Project budget, delivery timeline, and implementation priorities.
+
+16. Whether AMCs are sold as fixed packages, fully custom, or both, and
+    the contents of each package.
+
+17. Default markups, contingency, minimum margin, hourly support rates,
+    tax rates, and SAC codes for AMC pricing.
+
+18. Standard support window, severity levels, response and resolution
+    targets, and included support hours.
+
+19. Which roles may see AMC costs and margins, and who approves AMCs
+    below the minimum margin.
+
+20. Whether support requests will be logged in the ERP in the first AMC
+    release or handled outside it.
+
+21. Whether clients will accept AMCs online through a share link, by a
+    signed copy, or both.
+
+22. Legal review of the base clauses and policy templates before they
+    are first used.
 
 **28. Expected Outcome**
 

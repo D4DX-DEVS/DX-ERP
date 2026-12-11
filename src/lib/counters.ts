@@ -70,6 +70,7 @@ export const ID_PREFIX = {
   client: "CLT-",
   lead: "LEAD-",
   contract: "CTR-",
+  amc: "AMC-",
   invoiceDraft: "DRAFT-",
   payment: "PAY-",
   expense: "EXP-",

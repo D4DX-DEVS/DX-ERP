@@ -18,6 +18,7 @@ const ENTITY_TYPES = new Set([
   "leave",
   "contract",
   "proposal",
+  "amc",
   "client",
   "lead",
   "activity",
@@ -109,7 +110,8 @@ export async function POST(request: Request) {
   if (
     (entityType === "learning" && !can(user, "interns.manage")) ||
     (entityType === "announcement" && !can(user, "announcements.manage")) ||
-    (entityType === "bill" && !can(user, "bills.manage"))
+    (entityType === "bill" && !can(user, "bills.manage")) ||
+    (entityType === "amc" && !can(user, "amc.manage"))
   ) {
     return NextResponse.json({ ok: false, error: "Not allowed" }, { status: 403 });
   }

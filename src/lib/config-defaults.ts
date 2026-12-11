@@ -2,6 +2,8 @@
  * Shapes and factory defaults for everything the Super Admin can configure (FRS §21).
  * Shared by server and client. Stored in the singleton `Settings` document.
  */
+import type { AmcBillingFrequency, AmcSupport } from "./models/amc";
+
 export type Tone = "blue" | "green" | "amber" | "red" | "orange" | "gray" | "purple";
 
 export interface StatusOption<C extends string = string> {
@@ -138,6 +140,32 @@ export interface CompanyImage {
   key: string;
 }
 
+/** AMC defaults (Settings → AMC defaults): prices and terms a new AMC starts from, and the support option lists. */
+export interface AmcSettings {
+  /** Cost catalog categories. */
+  categories: string[];
+  markupPercent: number;
+  contingencyPercent: number;
+  /** AMCs below this margin need `amc.approve` before they are sent. */
+  minMarginPercent: number;
+  termMonths: number;
+  billingFrequency: AmcBillingFrequency;
+  paymentTermDays: number;
+  escalationPercent: number;
+  noticeDays: number;
+  renewalReminderDays: number;
+  /** Draft instalment invoices are created this many days before the instalment is due. */
+  invoiceLeadDays: number;
+  /** Days a sent AMC quotation stays valid. */
+  validityDays: number;
+  channelOptions: string[];
+  serviceOptions: string[];
+  maintenanceOptions: string[];
+  exclusionOptions: string[];
+  /** Support coverage of a new AMC (lists are selections from the options above). */
+  support: AmcSupport;
+}
+
 export interface AppSettings {
   company: {
     name: string;
@@ -233,6 +261,7 @@ export interface AppSettings {
     /** Free-text payment details printed under the bank account (e.g. cheque instructions). */
     bankDetails: string;
   };
+  amc: AmcSettings;
   notifications: {
     inApp: boolean;
     email: boolean;
@@ -261,6 +290,7 @@ export const NOTIFICATION_EVENTS: { key: string; label: string }[] = [
   { key: "crm", label: "Client follow-ups" },
   { key: "contract", label: "Proposal and contract expiry" },
   { key: "invoice", label: "Invoice due dates and overdue payments" },
+  { key: "amc", label: "AMC acceptance, activation and instalment invoices" },
   { key: "payroll", label: "Payroll approvals and payslips" },
   { key: "document", label: "Employee and intern document expiry" },
   { key: "internship", label: "Internship reviews and completion deadlines" },
@@ -269,6 +299,28 @@ export const NOTIFICATION_EVENTS: { key: string; label: string }[] = [
   { key: "qa", label: "QA issue assignment and status" },
   { key: "announcement", label: "Announcements" },
   { key: "system", label: "System and security" },
+];
+
+const AMC_CHANNELS = ["Email", "Phone", "WhatsApp", "Support portal"];
+const AMC_SERVICES = [
+  "Bug fixes",
+  "Security patches",
+  "Framework, operating system and dependency updates",
+  "SSL certificate and domain renewals",
+  "Backups with periodic restore tests",
+  "Uptime and performance monitoring",
+  "Minor content or configuration changes (up to 2 hours each)",
+  "Mobile app updates for new OS versions and store policies",
+  "Monthly service report",
+];
+const AMC_MAINTENANCE = ["Monthly health check", "Quarterly security review", "Quarterly backup restore test"];
+const AMC_EXCLUSIONS = [
+  "New features and modules",
+  "Redesigns",
+  "Data entry",
+  "Issues caused by client or third-party changes",
+  "Hardware and on-site infrastructure",
+  "Outages of third-party services",
 ];
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -429,6 +481,49 @@ export const DEFAULT_SETTINGS: AppSettings = {
     certificateText:
       "This is to certify that {name} has successfully completed an internship with {company} as {role} from {start} to {end}. During the internship, {firstName} showed commitment, a willingness to learn and contributed to the work of the team. We wish {firstName} every success.",
     bankDetails: "",
+  },
+  amc: {
+    categories: ["Infrastructure", "Domains and Email", "Third-Party Licences and APIs", "App Store and Platform Fees", "Monitoring and Backups", "Security", "Support and Maintenance"],
+    markupPercent: 15,
+    contingencyPercent: 0,
+    minMarginPercent: 20,
+    termMonths: 12,
+    billingFrequency: "quarterly",
+    paymentTermDays: 15,
+    escalationPercent: 10,
+    noticeDays: 30,
+    renewalReminderDays: 30,
+    invoiceLeadDays: 7,
+    validityDays: 30,
+    channelOptions: AMC_CHANNELS,
+    serviceOptions: AMC_SERVICES,
+    maintenanceOptions: AMC_MAINTENANCE,
+    exclusionOptions: AMC_EXCLUSIONS,
+    support: {
+      window: "business",
+      days: "Monday to Saturday",
+      hours: "10:00 AM to 6:00 PM IST",
+      holidays: "Closed on company holidays; P1 issues are handled on call.",
+      channels: AMC_CHANNELS,
+      severities: [
+        { level: "P1", label: "Critical: system down or data loss", response: "1 hour", resolution: "8 hours" },
+        { level: "P2", label: "High: a major feature is not working", response: "4 hours", resolution: "2 business days" },
+        { level: "P3", label: "Medium: minor issue with a workaround", response: "1 business day", resolution: "5 business days" },
+        { level: "P4", label: "Low: cosmetic issue or question", response: "2 business days", resolution: "Next scheduled release" },
+      ],
+      uptime: "99.5%",
+      includedHours: 8,
+      carryForward: false,
+      hourlyRate: 1500,
+      costPerHour: 600,
+      pricing: "hours",
+      fixedMonthly: 0,
+      services: AMC_SERVICES,
+      maintenance: AMC_MAINTENANCE,
+      exclusions: AMC_EXCLUSIONS,
+      onsiteVisits: 0,
+      serviceCredits: "",
+    },
   },
   notifications: {
     inApp: true,

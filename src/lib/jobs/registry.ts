@@ -7,6 +7,7 @@ import { workJobs } from "./work";
 import { coreJobs } from "./core";
 import { peopleJobs } from "./people";
 import { financeJobs } from "./finance";
+import { amcJobs } from "./amc";
 
 export interface Job {
   name: string;
@@ -17,4 +18,4 @@ export interface Job {
 }
 
 /** Registered scheduled jobs (see lib/jobs/runner.ts). */
-export const JOBS: Job[] = [...movementJobs, ...timeJobs, ...adminJobs, ...salesJobs, ...workJobs, ...peopleJobs, ...financeJobs, ...coreJobs];
+export const JOBS: Job[] = [...movementJobs, ...timeJobs, ...adminJobs, ...salesJobs, ...workJobs, ...peopleJobs, ...financeJobs, ...amcJobs, ...coreJobs];

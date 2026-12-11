@@ -18,3 +18,5 @@ export * from "./ops";
 export * from "./vault";
 export * from "./exit";
 export * from "./idcard";
+export * from "./amc";
+export * from "./documents";

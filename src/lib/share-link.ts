@@ -38,3 +38,8 @@ export function verifyShareToken(kind: string, token: string): string | null {
 export function invoiceShareUrl(id: string): string {
   return `${env.appUrl}/api/share/invoice/${shareToken("invoice", id)}`;
 }
+
+/** Public page where a client reviews and accepts an AMC. */
+export function amcShareUrl(id: string): string {
+  return `${env.appUrl}/share/amc/${shareToken("amc", id)}`;
+}
