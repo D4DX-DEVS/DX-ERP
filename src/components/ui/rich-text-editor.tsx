@@ -214,8 +214,9 @@ function Toolbar({ editor, advanced, fullScreen, onFullScreen }: { editor: Edito
         sub: e.isActive("subscript"),
         sup: e.isActive("superscript"),
         table: e.isActive("table"),
-        canIndent: e.can().sinkListItem("listItem") || e.can().sinkListItem("taskItem"),
-        canOutdent: e.can().liftListItem("listItem") || e.can().liftListItem("taskItem"),
+        // Indent buttons exist only in advanced mode; the basic editor has no taskItem node, so asking about it throws.
+        canIndent: advanced && (e.can().sinkListItem("listItem") || e.can().sinkListItem("taskItem")),
+        canOutdent: advanced && (e.can().liftListItem("listItem") || e.can().liftListItem("taskItem")),
       };
     },
   });
